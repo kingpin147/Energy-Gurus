@@ -10,22 +10,26 @@ import { isUUID, slugify } from "@/lib/utils/slug";
 
 async function getBrandByParam(param: string) {
   const decoded = decodeURIComponent(param).trim();
+  const normalized = decoded.toLowerCase();
+
   if (isUUID(decoded)) {
     const [brand] = await db.select().from(brands).where(eq(brands.id, decoded));
     if (brand) return brand;
   }
 
-  const fuzzyName = `%${decoded.replace(/-/g, "%")}%`;
+  // Try exact slug match first
   const [brandBySlug] = await db
     .select()
     .from(brands)
-    .where(or(
-      eq(brands.slug, decoded),
-      ilike(brands.brandName, fuzzyName),
-      ilike(brands.brandName, decoded)
-    ));
+    .where(eq(brands.slug, normalized));
+  if (brandBySlug) return brandBySlug;
 
-  return brandBySlug || null;
+  // Fallback: match against slugified brandName (handles apostrophes, dots, double spaces, etc.)
+  const allBrands = await db.select().from(brands);
+  const matched = allBrands.find(
+    (b) => slugify(b.brandName) === normalized || b.brandName.toLowerCase() === normalized
+  );
+  return matched || null;
 }
 
 export async function generateMetadata({

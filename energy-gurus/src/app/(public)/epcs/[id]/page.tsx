@@ -12,6 +12,8 @@ import { getUserRole } from "@/lib/roles";
 
 async function getInstallerByParam(param: string) {
   const decoded = decodeURIComponent(param).trim();
+  const normalized = decoded.toLowerCase();
+
   if (isUUID(decoded)) {
     const installer = await db.query.epcInstallers.findFirst({
       where: eq(epcInstallers.id, decoded),
@@ -20,17 +22,21 @@ async function getInstallerByParam(param: string) {
     if (installer) return installer;
   }
 
-  const fuzzyName = `%${decoded.replace(/-/g, "%")}%`;
+  // Try exact slug match first
   const installerBySlug = await db.query.epcInstallers.findFirst({
-    where: or(
-      eq(epcInstallers.slug, decoded),
-      ilike(epcInstallers.companyName, fuzzyName),
-      ilike(epcInstallers.companyName, decoded)
-    ),
+    where: eq(epcInstallers.slug, normalized),
     with: { user: true }
   });
+  if (installerBySlug) return installerBySlug;
 
-  return installerBySlug || null;
+  // Fallback: match against slugified companyName (handles dots, apostrophes, spaces, etc.)
+  const allInstallers = await db.query.epcInstallers.findMany({
+    with: { user: true }
+  });
+  const matched = allInstallers.find(
+    (i) => slugify(i.companyName) === normalized || i.companyName.toLowerCase() === normalized
+  );
+  return matched || null;
 }
 
 export async function generateMetadata({
