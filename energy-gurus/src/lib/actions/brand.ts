@@ -184,7 +184,7 @@ export async function submitBrandForReviewAction(brandId: string) {
 
 export async function adminUpdateBrandStatusAction(
   brandId: string,
-  newStatus: "live" | "changes_requested" | "pending_review" | "draft",
+  newStatus: "live" | "approved" | "changes_requested" | "pending_review" | "draft",
   feedbackNote?: string
 ) {
   try {
@@ -198,17 +198,26 @@ export async function adminUpdateBrandStatusAction(
 
     const history = brand.approvalHistory || [];
     const actionLabel = newStatus === "live"
-      ? "Approved & Published Live"
+      ? "Published Live to Directory"
+      : newStatus === "approved"
+      ? "Changes Approved (Not Yet Live)"
       : newStatus === "changes_requested"
       ? "Changes Requested"
       : `Status updated to ${newStatus}`;
+
+    const defaultNote =
+      newStatus === "live"
+        ? "Published live to public directory by EnergyGurus admin."
+        : newStatus === "approved"
+        ? "Submission approved by EnergyGurus admin (pending public launch)."
+        : undefined;
 
     const newHistory = [
       ...history,
       {
         date: new Date().toISOString(),
         action: actionLabel,
-        note: feedbackNote || (newStatus === "live" ? "Approved by EnergyGurus admin." : undefined)
+        note: feedbackNote || defaultNote
       }
     ];
 
@@ -226,6 +235,7 @@ export async function adminUpdateBrandStatusAction(
     revalidatePath(`/brands/${brandId}`, "page");
     revalidatePath("/brands", "page");
     revalidatePath("/dashboard/brand", "page");
+    revalidatePath("/dashboard/admin/onboard-brand", "page");
     revalidatePath("/dashboard/moderation", "layout");
     revalidatePath("/dashboard/moderation", "page");
 
@@ -383,6 +393,6 @@ export async function submitBrandNewsAction(formData: FormData) {
     };
   } catch (error: any) {
     console.error("[submitBrandNewsAction Error]:", error);
-    return { success: false, message: error?.message || "Failed to submit news update." };
+    return { success: false, message: sanitizeDbError(error, "Failed to submit news update.") };
   }
 }

@@ -2,12 +2,18 @@
 
 import { db } from "@/db";
 import { epcInstallers, epcOffices, epcProjects, users, reviews, installerCertifications } from "@/db/schema";
-import { eq, desc, and, isNull } from "drizzle-orm";
+import { eq, desc, and, isNull, sql } from "drizzle-orm";
 import { getUserRole } from "@/lib/roles";
 import { revalidatePath } from "next/cache";
 import { deleteUser } from "@/lib/actions/users";
 import { auth } from "@clerk/nextjs/server";
 import { deleteFile, extractKeyFromUrl } from "@/lib/r2";
+import { z } from "zod";
+
+const adminUpdateEpcSchema = z.object({
+  epcId: z.string().uuid("Invalid EPC installer ID"),
+  companyName: z.string().trim().min(1, "Company name is required").max(200),
+});
 
 const adminWhitelist = ["nomiking0072012@gmail.com", "energygurusonline@gmail.com"];
 
@@ -73,12 +79,15 @@ export async function getAllEpcInstallers() {
       inverterCertDocuments: epcInstallers.inverterCertDocuments,
       batteryCertDocuments: epcInstallers.batteryCertDocuments,
       team: epcInstallers.team,
+      socialLinks: epcInstallers.socialLinks,
       licenceDocuments: epcInstallers.licenceDocuments,
       status: epcInstallers.status,
       adminFeedback: epcInstallers.adminFeedback,
       createdAt: epcInstallers.createdAt,
       userIsActive: users.isActive,
       userEmail: users.email,
+      officesCount: sql<number>`(SELECT COUNT(*) FROM ${epcOffices} WHERE ${epcOffices.epcId} = ${epcInstallers.id})`.mapWith(Number),
+      projectsCount: sql<number>`(SELECT COUNT(*) FROM ${epcProjects} WHERE ${epcProjects.epcId} = ${epcInstallers.id})`.mapWith(Number),
     })
     .from(epcInstallers)
     .leftJoin(users, eq(users.id, epcInstallers.userId))
@@ -167,6 +176,11 @@ export async function adminUpdateEpcInstaller(epcId: string, data: {
   const role = await getUserRole();
   if (role !== "super-admin" && role !== "admin") {
     return { success: false, message: "Unauthorized access" };
+  }
+
+  const parsed = adminUpdateEpcSchema.safeParse({ epcId, companyName: data.companyName });
+  if (!parsed.success) {
+    return { success: false, message: parsed.error.issues[0]?.message || "Invalid EPC update input" };
   }
 
   try {
@@ -365,7 +379,7 @@ export async function deleteEpcInstallerAction(epcId: string, userId: string) {
 
 export async function adminUpdateEpcStatusAction(
   epcId: string,
-  status: "draft" | "pending_review" | "changes_requested" | "live",
+  status: "draft" | "pending_review" | "changes_requested" | "approved" | "live",
   adminFeedback?: string,
   tier?: string
 ) {

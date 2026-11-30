@@ -80,6 +80,6 @@ export async function GET() {
     });
   } catch (error: any) {
     console.error("Export Inquiries CSV Error:", error);
-    return new NextResponse(error?.message || "Internal Error", { status: 500 });
+    return new NextResponse("Failed to export inquiries report.", { status: 500 });
   }
 }

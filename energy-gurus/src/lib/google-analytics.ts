@@ -1,4 +1,5 @@
 import { BetaAnalyticsDataClient } from "@google-analytics/data";
+import { withTimeout } from "@/lib/utils/timeout";
 
 export interface GAOverview {
   activeUsers: number;
@@ -160,7 +161,8 @@ export async function fetchGoogleAnalyticsDashboardData(): Promise<GAResponse> {
       devicesReport,
       trendsReport,
       multiChannelReport,
-    ] = await Promise.all([
+    ] = await withTimeout(
+      Promise.all([
       // 1. Overview metrics
       client.runReport({
         property: formattedProperty,
@@ -272,7 +274,10 @@ export async function fetchGoogleAnalyticsDashboardData(): Promise<GAResponse> {
         orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
         limit: 100,
       }),
-    ]);
+    ]),
+      10000,
+      "Google Analytics Data API"
+    );
 
     // Initialize per-range bundles
     const ranges: {

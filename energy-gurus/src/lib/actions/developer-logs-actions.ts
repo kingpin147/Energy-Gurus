@@ -151,11 +151,8 @@ export async function getDeveloperLogs(options: GetLogsOptions = {}) {
     throw new Error("Unauthorized: Developer logs require administrative privileges.");
   }
 
-  // Sync real-time authentication events (logins, new registrations) before querying
+  // Sync real-time authentication events before querying
   await syncUserAuthTelemetryToLogs();
-
-  // Asynchronously prune logs older than 7 days to keep database lightweight
-  pruneOldDeveloperLogs().catch(() => {});
 
   const timeframe = options.timeframe || "7d";
   const logType = options.logType || "all";

@@ -21,7 +21,8 @@ import {
   Loader2,
   AlertTriangle,
   Clock,
-  Check
+  Check,
+  Globe
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,9 +40,11 @@ import {
 import { toast } from "sonner";
 import {
   adminUpdateWriterFull,
+  adminUpdateWriterStatusAction,
   deleteWriterAction,
   getWriterFullDetails,
 } from "@/lib/actions/admin-writer-actions";
+import { getWriterCompleteness } from "@/lib/utils/completeness";
 import { useRouter } from "next/navigation";
 import { UploadZone } from "@/components/ui/upload-zone";
 import { useR2Upload } from "@/lib/hooks/use-r2-upload";
@@ -85,6 +88,27 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
   // Delete modal state
   const [deletingWriter, setDeletingWriter] = useState<WriterListItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [togglingLiveId, setTogglingLiveId] = useState<string | null>(null);
+
+  const handleGoLive = async (w: WriterListItem) => {
+    setTogglingLiveId(w.id);
+    try {
+      const res = await adminUpdateWriterStatusAction(w.id, "approved");
+      if (res.success) {
+        setWriters((prev) =>
+          prev.map((item) => (item.id === w.id ? { ...item, status: "approved" } : item))
+        );
+        toast.success(`${w.name} is now Live`);
+        router.refresh();
+      } else {
+        toast.error(res.message || "Failed to set writer live");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to set writer live");
+    } finally {
+      setTogglingLiveId(null);
+    }
+  };
 
   // Edit form state
   const { uploadFile, isUploading: isUploadingAvatar } = useR2Upload();
@@ -304,6 +328,7 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
                     <th className="p-5">Articles</th>
                     <th className="p-5">Social Handles</th>
                     <th className="p-5">Status</th>
+                    <th className="p-5">Completeness</th>
                     <th className="p-5 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -312,6 +337,15 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
                     const isApproved = w.status === "approved";
                     const isPending = w.status === "pending_review";
                     const isChangesReq = w.status === "changes_requested";
+                    const { score, missing } = getWriterCompleteness(w);
+                    const scoreBadgeClass =
+                      score >= 80
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : score >= 50
+                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                        : "bg-rose-50 text-rose-700 border-rose-200";
+                    const barColorClass =
+                      score >= 80 ? "bg-emerald-500" : score >= 50 ? "bg-amber-500" : "bg-rose-500";
 
                     const socials = w.socialLinks || {};
                     const hasAnySocial = Object.keys(socials).length > 0;
@@ -388,7 +422,7 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
                         <td className="p-5">
                           {isApproved ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold font-ibm-plex-mono uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <Check className="w-3 h-3" /> Approved
+                              <Check className="w-3 h-3" /> Live
                             </span>
                           ) : isPending ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold font-ibm-plex-mono uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
@@ -405,8 +439,44 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
                           )}
                         </td>
 
+                        <td className="p-5">
+                          <div
+                            className="space-y-1.5 min-w-[110px]"
+                            title={missing.length > 0 ? `Missing: ${missing.join(", ")}` : "Profile 100% complete"}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold font-ibm-plex-mono border ${scoreBadgeClass}`}>
+                                {score}%
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-ibm-plex-mono">
+                                {missing.length === 0 ? "Complete" : `${missing.length} left`}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div className={`h-full rounded-full ${barColorClass}`} style={{ width: `${score}%` }} />
+                            </div>
+                          </div>
+                        </td>
+
                         <td className="p-5 text-right">
                           <div className="flex items-center justify-end gap-1">
+                            {!isApproved && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={togglingLiveId === w.id}
+                                onClick={() => handleGoLive(w)}
+                                title="Set Writer Live"
+                                className="h-8 px-2.5 rounded-lg text-[11px] font-bold gap-1 text-navy-deep hover:text-teal hover:bg-teal/10 transition-colors"
+                              >
+                                {togglingLiveId === w.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Globe className="w-3.5 h-3.5 text-teal" />
+                                )}
+                                <span>Go Live</span>
+                              </Button>
+                            )}
                             <Button
                               variant="ghost"
                               size="icon"

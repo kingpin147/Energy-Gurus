@@ -36,7 +36,7 @@ export async function POST() {
         });
     } catch (error: any) {
         console.error("Seed error:", error);
-        return NextResponse.json({ error: error?.message || "Seed failed" }, { status: 500 });
+        return NextResponse.json({ error: "Failed to seed sample data." }, { status: 500 });
     }
 }
 
@@ -89,6 +89,6 @@ export async function DELETE() {
         });
     } catch (error: any) {
         console.error("Clear error:", error);
-        return NextResponse.json({ error: error?.message || "Clear failed" }, { status: 500 });
+        return NextResponse.json({ error: "Failed to clear sample data." }, { status: 500 });
     }
 }

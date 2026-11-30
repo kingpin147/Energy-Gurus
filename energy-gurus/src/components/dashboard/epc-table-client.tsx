@@ -57,8 +57,10 @@ import { ServiceAreasInput } from "@/components/shared/ServiceAreasInput";
 import {
   getEpcFullDetails,
   adminUpdateEpcInstaller,
+  adminUpdateEpcStatusAction,
   deleteEpcInstallerAction,
 } from "@/lib/actions/admin-epc-actions";
+import { getEpcCompleteness } from "@/lib/utils/completeness";
 
 type EpcListItem = {
   id: string;
@@ -91,6 +93,10 @@ type EpcListItem = {
   solarCertDocuments?: string[] | null;
   inverterCertDocuments?: string[] | null;
   batteryCertDocuments?: string[] | null;
+  status?: string | null;
+  socialLinks?: any;
+  officesCount?: number;
+  projectsCount?: number;
   createdAt: Date;
   userIsActive: boolean | null;
   userEmail: string | null;
@@ -171,6 +177,29 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
   // Delete state
   const [deleteTarget, setDeleteTarget] = useState<EpcListItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [togglingLiveId, setTogglingLiveId] = useState<string | null>(null);
+
+  const handleGoLive = async (epc: EpcListItem) => {
+    setTogglingLiveId(epc.id);
+    try {
+      const res = await adminUpdateEpcStatusAction(epc.id, "live");
+      if (res.success) {
+        setEpcs((prev) =>
+          prev.map((item) =>
+            item.id === epc.id ? { ...item, status: "live", isVerified: true } : item
+          )
+        );
+        toast.success(`${epc.companyName} is now Live on directory`);
+        router.refresh();
+      } else {
+        toast.error(res.message || "Failed to publish EPC live");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to publish EPC live");
+    } finally {
+      setTogglingLiveId(null);
+    }
+  };
 
   // Filter logic
   const filteredEpcs = epcs.filter((epc) => {
@@ -558,20 +587,38 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
                 <th className="p-4">Location</th>
                 <th className="p-4">Tier</th>
                 <th className="p-4">Status</th>
+                <th className="p-4">Completeness</th>
                 <th className="p-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line/60">
               {filteredEpcs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-12 text-center text-slate-custom">
+                  <td colSpan={7} className="p-12 text-center text-slate-custom">
                     <Building2 className="w-12 h-12 mx-auto text-slate-300 mb-3" />
                     <p className="font-bold text-navy-deep font-space-grotesk text-base">No EPC Installers found</p>
                     <p className="text-xs text-slate-custom mt-1">Try adjusting search parameters or onboarding a new installer.</p>
                   </td>
                 </tr>
               ) : (
-                filteredEpcs.map((epc) => (
+                filteredEpcs.map((epc) => {
+                  const isLive = epc.status === "live";
+                  const isApproved = epc.status === "approved";
+                  const { score, missing } = getEpcCompleteness(
+                    epc,
+                    epc.officesCount || 0,
+                    epc.projectsCount || 0
+                  );
+                  const scoreBadgeClass =
+                    score >= 80
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : score >= 50
+                      ? "bg-amber-50 text-amber-700 border-amber-200"
+                      : "bg-rose-50 text-rose-700 border-rose-200";
+                  const barColorClass =
+                    score >= 80 ? "bg-emerald-500" : score >= 50 ? "bg-amber-500" : "bg-rose-500";
+
+                  return (
                   <tr key={epc.id} className="hover:bg-paper/40 transition-colors group">
                     <td className="p-4">
                       <div className="flex items-center gap-3">
@@ -626,19 +673,59 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
                     </td>
 
                     <td className="p-4">
-                      {epc.isVerified ? (
+                      {isLive ? (
                         <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 gap-1 text-xs py-0.5 font-ibm-plex-mono">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Verified
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Live
+                        </Badge>
+                      ) : isApproved ? (
+                        <Badge variant="outline" className="bg-navy-deep/10 text-navy-deep border-navy-deep/20 gap-1 text-xs py-0.5 font-ibm-plex-mono">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-navy-deep" /> Approved
                         </Badge>
                       ) : (
                         <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 gap-1 text-xs py-0.5 font-ibm-plex-mono">
-                          <AlertCircle className="w-3.5 h-3.5 text-amber-600" /> Pending
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-600" /> {epc.status === "pending_review" ? "Pending Review" : epc.status === "changes_requested" ? "Changes Needed" : "Draft"}
                         </Badge>
                       )}
                     </td>
 
+                    <td className="p-4">
+                      <div
+                        className="space-y-1.5 min-w-[110px]"
+                        title={missing.length > 0 ? `Missing: ${missing.join(", ")}` : "Profile 100% complete"}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold font-ibm-plex-mono border ${scoreBadgeClass}`}>
+                            {score}%
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-ibm-plex-mono">
+                            {missing.length === 0 ? "Complete" : `${missing.length} left`}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full ${barColorClass}`} style={{ width: `${score}%` }} />
+                        </div>
+                      </div>
+                    </td>
+
                     <td className="p-4 text-right">
                       <div className="flex items-center justify-end gap-1">
+                        {!isLive && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={togglingLiveId === epc.id}
+                            onClick={() => handleGoLive(epc)}
+                            title="Publish Live to public directory"
+                            className="h-8 px-2.5 rounded-lg text-[11px] font-bold gap-1 text-navy-deep hover:text-teal hover:bg-teal/10 transition-colors"
+                          >
+                            {togglingLiveId === epc.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Globe className="w-3.5 h-3.5 text-teal" />
+                            )}
+                            <span>Go Live</span>
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
@@ -685,7 +772,8 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

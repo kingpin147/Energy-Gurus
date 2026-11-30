@@ -39,6 +39,6 @@ export async function GET() {
     });
   } catch (error: any) {
     console.error("Export Users CSV Error:", error);
-    return new NextResponse(error?.message || "Internal Error", { status: 500 });
+    return new NextResponse("Failed to export users report.", { status: 500 });
   }
 }

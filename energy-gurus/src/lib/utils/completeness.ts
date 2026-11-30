@@ -42,3 +42,23 @@ export function getBrandCompleteness(brand: any, productsCount: number) {
 
   return { score, checks, missing };
 }
+
+export function getWriterCompleteness(writer: any) {
+  const socials = writer.socialLinks && typeof writer.socialLinks === "object" ? writer.socialLinks : {};
+  const hasSocial = Object.values(socials).some((v) => typeof v === "string" && v.trim() !== "");
+
+  const checks: FieldCheck[] = [
+    { label: "Author Name", isComplete: !!writer.name && writer.name.trim() !== "" },
+    { label: "Designation", isComplete: !!writer.designation && writer.designation.trim() !== "" },
+    { label: "Profile Picture", isComplete: !!writer.pictureUrl && writer.pictureUrl.trim() !== "" },
+    { label: "Author Bio", isComplete: !!writer.bio && writer.bio.trim() !== "" },
+    { label: "Social Links", isComplete: hasSocial },
+    { label: "Published Articles", isComplete: (writer.articlesCount || 0) > 0 },
+  ];
+
+  const completeCount = checks.filter(c => c.isComplete).length;
+  const score = Math.round((completeCount / checks.length) * 100);
+  const missing = checks.filter(c => !c.isComplete).map(c => c.label);
+
+  return { score, checks, missing };
+}

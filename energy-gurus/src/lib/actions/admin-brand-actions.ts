@@ -9,6 +9,13 @@ import { deleteUser } from "@/lib/actions/users";
 import { auth, createClerkClient } from "@clerk/nextjs/server";
 import { deleteFile, extractKeyFromUrl } from "@/lib/r2";
 import { slugify } from "@/lib/utils/slug";
+import { sanitizeDbError } from "@/lib/utils/errors";
+import { z } from "zod";
+
+const adminUpdateBrandSchema = z.object({
+  brandId: z.string().uuid("Invalid brand ID"),
+  brandName: z.string().trim().min(1, "Brand name is required").max(200),
+});
 
 const adminWhitelist = ["nomiking0072012@gmail.com", "energygurusonline@gmail.com"];
 
@@ -306,7 +313,7 @@ export async function onboardBrandAction(formData: FormData) {
     console.error("Failed to onboard brand:", error);
     return {
       success: false,
-      message: error?.message || "An unexpected error occurred during Brand onboarding.",
+      message: sanitizeDbError(error, "An unexpected error occurred during Brand onboarding."),
     };
   }
 }
@@ -331,7 +338,7 @@ export async function adminUpdateBrandFull(
     headOffice?: string | null;
     about?: string | null;
     isVerified?: boolean;
-    status?: "draft" | "pending_review" | "changes_requested" | "live";
+    status?: "draft" | "pending_review" | "changes_requested" | "approved" | "live";
     adminFeedback?: string | null;
     team?: any[];
     reps?: any[];
@@ -346,6 +353,11 @@ export async function adminUpdateBrandFull(
   const role = await getUserRole();
   if (role !== "super-admin" && role !== "admin") {
     return { success: false, message: "Unauthorized access" };
+  }
+
+  const parsed = adminUpdateBrandSchema.safeParse({ brandId, brandName: data.brandName });
+  if (!parsed.success) {
+    return { success: false, message: parsed.error.issues[0]?.message || "Invalid brand update input" };
   }
 
   try {

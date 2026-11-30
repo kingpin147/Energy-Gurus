@@ -66,7 +66,7 @@ export const epcInstallers = pgTable('epc_installers', {
   egRating: text('eg_rating').default('9.0'),
   memberships: jsonb('memberships').$type<{ name: string; certUrl?: string }[]>().default([]),
   auditStatus: jsonb('audit_status').$type<{ auditCompleted: boolean; auditDate?: string; auditorName?: string; notes?: string }>().default({ auditCompleted: false }),
-  status: text('status').$type<'draft' | 'pending_review' | 'changes_requested' | 'live'>().default('draft'),
+  status: text('status').$type<'draft' | 'pending_review' | 'changes_requested' | 'approved' | 'live'>().default('draft'),
   adminFeedback: text('admin_feedback'),
   approvalHistory: jsonb('approval_history').$type<{ date: string; action: string; note?: string; user?: string }[]>().default([]),
   egTeamRatings: jsonb('eg_team_ratings').$type<{
@@ -160,7 +160,7 @@ export const brands = pgTable('brands', {
   founded: text('founded'),
   headquarters: text('headquarters'),
   countryOfOrigin: text('country_of_origin'),
-  status: text('status').$type<'draft' | 'pending_review' | 'changes_requested' | 'live'>().default('draft'),
+  status: text('status').$type<'draft' | 'pending_review' | 'changes_requested' | 'approved' | 'live'>().default('draft'),
   adminFeedback: text('admin_feedback'),
   approvalHistory: jsonb('approval_history').$type<{ date: string; action: string; note?: string; user?: string }[]>().default([]),
   distributors: jsonb('distributors').$type<{ name: string; city: string; territory: string; contactPerson: string; phone: string; email: string; address: string; mapUrl?: string; since?: string; status?: string }[]>().default([]),

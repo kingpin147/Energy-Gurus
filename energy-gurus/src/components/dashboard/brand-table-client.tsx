@@ -51,6 +51,8 @@ import {
   deleteBrandAction,
   getBrandFullDetails,
 } from "@/lib/actions/admin-brand-actions";
+import { adminUpdateBrandStatusAction } from "@/lib/actions/brand";
+import { getBrandCompleteness } from "@/lib/utils/completeness";
 import { useRouter } from "next/navigation";
 import { UploadZone } from "@/components/ui/upload-zone";
 import { useR2Upload } from "@/lib/hooks/use-r2-upload";
@@ -86,7 +88,7 @@ export interface BrandListItem {
   customerCare: string | null;
   customerCareEmail: string | null;
   headOffice: string | null;
-  status: "draft" | "pending_review" | "changes_requested" | "live" | null;
+  status: "draft" | "pending_review" | "changes_requested" | "approved" | "live" | null;
   isVerified: boolean | null;
   adminFeedback: string | null;
   createdAt: Date;
@@ -145,7 +147,7 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
   const [editAbout, setEditAbout] = useState("");
   const [editAdminFeedback, setEditAdminFeedback] = useState("");
   const [editIsVerified, setEditIsVerified] = useState(true);
-  const [editStatus, setEditStatus] = useState<"draft" | "pending_review" | "changes_requested" | "live">("live");
+  const [editStatus, setEditStatus] = useState<"draft" | "pending_review" | "changes_requested" | "approved" | "live">("live");
   const [editCategories, setEditCategories] = useState<string[]>([]);
   const [customCategory, setCustomCategory] = useState("");
   const [editTeam, setEditTeam] = useState<any[]>([]);
@@ -191,11 +193,37 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
       selectedStatus === "all" ||
       (selectedStatus === "verified" && b.isVerified) ||
       (selectedStatus === "live" && b.status === "live") ||
+      (selectedStatus === "approved" && b.status === "approved") ||
       (selectedStatus === "pending" && b.status === "pending_review") ||
       (selectedStatus === "draft" && b.status === "draft");
 
     return matchesSearch && matchesStatus;
   });
+
+  const [togglingLiveId, setTogglingLiveId] = useState<string | null>(null);
+
+  const handleToggleLive = async (b: BrandListItem) => {
+    const nextStatus = b.status === "live" ? "approved" : "live";
+    setTogglingLiveId(b.id);
+    try {
+      const res = await adminUpdateBrandStatusAction(b.id, nextStatus);
+      if (res.success) {
+        setBrands((prev) =>
+          prev.map((item) =>
+            item.id === b.id ? { ...item, status: nextStatus, isVerified: true } : item
+          )
+        );
+        toast.success(nextStatus === "live" ? `${b.brandName} is now Live on directory` : `${b.brandName} unpublished (kept Approved)`);
+        router.refresh();
+      } else {
+        toast.error(res.message || "Failed to update live status");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update live status");
+    } finally {
+      setTogglingLiveId(null);
+    }
+  };
 
   const handleOpenView = async (b: BrandListItem) => {
     setIsViewLoading(true);
@@ -360,6 +388,7 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
             { label: "All Brands", val: "all" },
             { label: "Verified", val: "verified" },
             { label: "Live", val: "live" },
+            { label: "Approved", val: "approved" },
             { label: "In Review", val: "pending" },
             { label: "Drafts", val: "draft" },
           ].map((item) => (
@@ -402,14 +431,25 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
                     <th className="p-5">Equipment</th>
                     <th className="p-5">Products</th>
                     <th className="p-5">Status</th>
+                    <th className="p-5">Completeness</th>
                     <th className="p-5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line/60">
                   {filteredBrands.map((b) => {
                     const isLive = b.status === "live";
+                    const isApproved = b.status === "approved";
                     const isPending = b.status === "pending_review";
                     const isChangesReq = b.status === "changes_requested";
+                    const { score, missing } = getBrandCompleteness(b, b.productsCount || 0);
+                    const scoreBadgeClass =
+                      score >= 80
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : score >= 50
+                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                        : "bg-rose-50 text-rose-700 border-rose-200";
+                    const barColorClass =
+                      score >= 80 ? "bg-emerald-500" : score >= 50 ? "bg-amber-500" : "bg-rose-500";
 
                     return (
                       <tr key={b.id} className="hover:bg-paper/40 transition-colors group">
@@ -424,8 +464,8 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-sm text-navy-deep group-hover:text-amber transition-colors">{b.brandName}</span>
-                                {b.isVerified && (
-                                  <span title="Verified Brand">
+                                {isLive && b.isVerified && (
+                                  <span title="Live & Verified Brand">
                                     <CheckCircle2 className="w-4 h-4 text-emerald-600 inline" />
                                   </span>
                                 )}
@@ -471,6 +511,10 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold font-ibm-plex-mono uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <Check className="w-3 h-3" /> Live
                             </span>
+                          ) : isApproved ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold font-ibm-plex-mono uppercase tracking-wider bg-navy-deep/10 text-navy-deep border border-navy-deep/20">
+                              <CheckCircle2 className="w-3 h-3" /> Approved
+                            </span>
                           ) : isPending ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold font-ibm-plex-mono uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
                               Pending Review
@@ -486,8 +530,44 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
                           )}
                         </td>
 
+                        <td className="p-5">
+                          <div
+                            className="space-y-1.5 min-w-[110px]"
+                            title={missing.length > 0 ? `Missing: ${missing.join(", ")}` : "Profile 100% complete"}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold font-ibm-plex-mono border ${scoreBadgeClass}`}>
+                                {score}%
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-ibm-plex-mono">
+                                {missing.length === 0 ? "Complete" : `${missing.length} left`}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div className={`h-full rounded-full ${barColorClass}`} style={{ width: `${score}%` }} />
+                            </div>
+                          </div>
+                        </td>
+
                         <td className="p-5 text-right">
                           <div className="flex items-center justify-end gap-1">
+                            {!isLive && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={togglingLiveId === b.id}
+                                onClick={() => handleToggleLive(b)}
+                                title="Publish Live to public directory"
+                                className="h-8 px-2.5 rounded-lg text-[11px] font-bold gap-1 text-navy-deep hover:text-teal hover:bg-teal/10 transition-colors"
+                              >
+                                {togglingLiveId === b.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Globe className="w-3.5 h-3.5 text-teal" />
+                                )}
+                                <span>Go Live</span>
+                              </Button>
+                            )}
                             <Button
                               variant="ghost"
                               size="icon"
@@ -954,6 +1034,7 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
                         className="w-full h-9 rounded-xl bg-white border border-line text-xs font-bold px-2"
                       >
                         <option value="live">Live (Publicly visible)</option>
+                        <option value="approved">Approved (Not Yet Public Live)</option>
                         <option value="pending_review">Pending Review</option>
                         <option value="changes_requested">Changes Requested</option>
                         <option value="draft">Draft</option>

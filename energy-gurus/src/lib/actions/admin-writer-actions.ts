@@ -8,6 +8,13 @@ import { revalidatePath } from "next/cache";
 import { deleteUser } from "@/lib/actions/users";
 import { auth, createClerkClient } from "@clerk/nextjs/server";
 import { deleteFile, extractKeyFromUrl } from "@/lib/r2";
+import { sanitizeDbError } from "@/lib/utils/errors";
+import { z } from "zod";
+
+const adminUpdateWriterSchema = z.object({
+  profileId: z.string().uuid("Invalid writer profile ID"),
+  name: z.string().trim().min(1, "Author name is required").max(200),
+});
 
 const adminWhitelist = ["nomiking0072012@gmail.com", "energygurusonline@gmail.com"];
 
@@ -241,7 +248,7 @@ export async function onboardWriterAction(formData: FormData) {
     console.error("Failed to onboard writer:", error);
     return {
       success: false,
-      message: error?.message || "An unexpected error occurred during Writer onboarding.",
+      message: sanitizeDbError(error, "An unexpected error occurred during Writer onboarding."),
     };
   }
 }
@@ -267,6 +274,11 @@ export async function adminUpdateWriterFull(
   const role = await getUserRole();
   if (role !== "super-admin" && role !== "admin") {
     return { success: false, message: "Unauthorized access" };
+  }
+
+  const parsed = adminUpdateWriterSchema.safeParse({ profileId, name: data.name });
+  if (!parsed.success) {
+    return { success: false, message: parsed.error.issues[0]?.message || "Invalid writer update input" };
   }
 
   try {
@@ -303,6 +315,41 @@ export async function adminUpdateWriterFull(
   } catch (error: any) {
     console.error("Error updating writer:", error);
     return { success: false, message: "Failed to update writer profile. Please try again." };
+  }
+}
+
+export async function adminUpdateWriterStatusAction(
+  profileId: string,
+  newStatus: "draft" | "pending_review" | "changes_requested" | "approved"
+) {
+  const role = await getUserRole();
+  if (role !== "super-admin" && role !== "admin") {
+    return { success: false, message: "Unauthorized access" };
+  }
+
+  try {
+    const [existing] = await db.select().from(writerProfiles).where(eq(writerProfiles.id, profileId));
+    if (!existing) {
+      return { success: false, message: "Writer profile not found" };
+    }
+
+    await db
+      .update(writerProfiles)
+      .set({
+        status: newStatus,
+        updatedAt: new Date(),
+      })
+      .where(eq(writerProfiles.id, profileId));
+
+    revalidatePath("/dashboard/admin/onboard-writer");
+    revalidatePath("/dashboard/writer");
+    revalidatePath("/news");
+    revalidatePath("/", "layout");
+
+    return { success: true, message: `Writer status updated to ${newStatus}` };
+  } catch (error: any) {
+    console.error("Error updating writer status:", error);
+    return { success: false, message: sanitizeDbError(error, "Failed to update writer status.") };
   }
 }
 

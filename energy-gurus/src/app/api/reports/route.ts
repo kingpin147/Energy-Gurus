@@ -4,6 +4,11 @@ import { users, monitoringStats, inquiries } from "@/db/schema";
 import { NextResponse } from "next/server";
 import { getUserRole } from "@/lib/roles";
 import { desc } from "drizzle-orm";
+import { z } from "zod";
+
+const reportQuerySchema = z.object({
+  type: z.enum(["users", "monitoring", "inquiries"]).default("users"),
+});
 
 export async function GET(req: Request) {
     try {
@@ -18,7 +23,13 @@ export async function GET(req: Request) {
         }
 
         const { searchParams } = new URL(req.url);
-        const type = searchParams.get("type") || "users";
+        const parsedQuery = reportQuerySchema.safeParse({
+            type: searchParams.get("type") ?? undefined,
+        });
+        if (!parsedQuery.success) {
+            return new NextResponse("Invalid report type", { status: 400 });
+        }
+        const { type } = parsedQuery.data;
 
         let csvContent = "";
         let filename = `report_${type}_${Date.now()}.csv`;
@@ -73,6 +84,6 @@ export async function GET(req: Request) {
         });
     } catch (error: any) {
         console.error("Export CSV Error:", error);
-        return new NextResponse(error?.message || "Internal Error", { status: 500 });
+        return new NextResponse("Failed to generate report.", { status: 500 });
     }
 }

@@ -50,6 +50,7 @@ interface DeveloperLogsClientProps {
     page: number;
     limit: number;
     totalPages: number;
+    nextCursor?: { createdAt: string; id: string } | null;
     stats: {
       total: number;
       userActivities: number;
@@ -68,6 +69,8 @@ export function DeveloperLogsClient({ initialData }: DeveloperLogsClientProps) {
   const [actionFilter, setActionFilter] = useState<string>("ALL");
   const [search, setSearch] = useState<string>("");
   const [page, setPage] = useState<number>(1);
+  const [cursorStack, setCursorStack] = useState<({ createdAt: string; id: string } | null)[]>([]);
+  const [currentCursor, setCurrentCursor] = useState<{ createdAt: string; id: string } | null>(null);
   const [isPending, startTransition] = useTransition();
   const [selectedLog, setSelectedLog] = useState<DeveloperLogItem | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
@@ -92,7 +95,8 @@ export function DeveloperLogsClient({ initialData }: DeveloperLogsClientProps) {
     newRole = roleFilter,
     newAction = actionFilter,
     newSearch = search,
-    newPage = page
+    newPage = page,
+    newCursor: { createdAt: string; id: string } | null = null
   ) => {
     startTransition(async () => {
       try {
@@ -104,6 +108,7 @@ export function DeveloperLogsClient({ initialData }: DeveloperLogsClientProps) {
           search: newSearch,
           page: newPage,
           limit: 50,
+          cursor: newCursor,
         });
         setData(res as any);
         const now = new Date();
@@ -662,8 +667,11 @@ export function DeveloperLogsClient({ initialData }: DeveloperLogsClientProps) {
               disabled={page <= 1 || isPending}
               onClick={() => {
                 const nextP = page - 1;
+                const prevCursor = cursorStack[cursorStack.length - 1] ?? null;
+                setCursorStack((s) => s.slice(0, -1));
+                setCurrentCursor(prevCursor);
                 setPage(nextP);
-                loadLogs(timeframe, logType, roleFilter, actionFilter, search, nextP);
+                loadLogs(timeframe, logType, roleFilter, actionFilter, search, nextP, prevCursor);
               }}
               className="p-1.5 rounded-lg border border-line bg-white hover:bg-paper disabled:opacity-40 cursor-pointer shadow-2xs"
             >
@@ -675,11 +683,14 @@ export function DeveloperLogsClient({ initialData }: DeveloperLogsClientProps) {
             </span>
             <button
               type="button"
-              disabled={page >= data.totalPages || isPending}
+              disabled={page >= data.totalPages || !data.nextCursor || isPending}
               onClick={() => {
                 const nextP = page + 1;
+                const nextC = data.nextCursor ?? null;
+                setCursorStack((s) => [...s, currentCursor]);
+                setCurrentCursor(nextC);
                 setPage(nextP);
-                loadLogs(timeframe, logType, roleFilter, actionFilter, search, nextP);
+                loadLogs(timeframe, logType, roleFilter, actionFilter, search, nextP, nextC);
               }}
               className="p-1.5 rounded-lg border border-line bg-white hover:bg-paper disabled:opacity-40 cursor-pointer shadow-2xs"
             >
