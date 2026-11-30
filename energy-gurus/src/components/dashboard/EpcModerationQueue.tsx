@@ -16,9 +16,11 @@ import {
   Loader2,
   Phone,
   Mail,
-  MessageSquare
+  MessageSquare,
+  Globe
 } from "lucide-react";
 import { adminUpdateEpcStatusAction } from "@/lib/actions/admin-epc-actions";
+import { getEpcCompleteness } from "@/lib/utils/completeness";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 
@@ -26,7 +28,7 @@ interface EpcItem {
   id: string;
   companyName: string;
   logoUrl: string | null;
-  status: "draft" | "pending_review" | "changes_requested" | "live";
+  status: "draft" | "pending_review" | "changes_requested" | "approved" | "live";
   city: string | null;
   country: string | null;
   website: string | null;
@@ -36,17 +38,20 @@ interface EpcItem {
   adminFeedback: string | null;
   isVerified: boolean;
   tier: string;
+  officesCount?: number;
+  projectsCount?: number;
   createdAt: string | Date;
 }
 
 export function EpcModerationQueue({ epcs }: { epcs: EpcItem[] }) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<"pending" | "live" | "changes_requested" | "drafts">("pending");
+  const [activeTab, setActiveTab] = useState<"pending" | "approved" | "live" | "changes_requested" | "drafts">("pending");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [processingId, setProcessingId] = useState<string | null>(null);
 
   const pendingEpcs = epcs.filter((b) => b.status === "pending_review");
+  const approvedEpcs = epcs.filter((b) => b.status === "approved");
   const liveEpcs = epcs.filter((b) => b.status === "live");
   const changesRequestedEpcs = epcs.filter((b) => b.status === "changes_requested");
   const draftEpcs = epcs.filter((b) => b.status === "draft");
@@ -54,24 +59,30 @@ export function EpcModerationQueue({ epcs }: { epcs: EpcItem[] }) {
   const displayedEpcs =
     activeTab === "pending"
       ? pendingEpcs
+      : activeTab === "approved"
+      ? approvedEpcs
       : activeTab === "live"
       ? liveEpcs
       : activeTab === "changes_requested"
       ? changesRequestedEpcs
       : draftEpcs;
 
-  const handleApprove = async (id: string) => {
+  const handleStatusChange = async (id: string, targetStatus: "approved" | "live") => {
     setProcessingId(id);
     try {
-      const res = await adminUpdateEpcStatusAction(id, "live");
+      const res = await adminUpdateEpcStatusAction(id, targetStatus);
       if (res.success) {
-        toast.success(res.message);
+        toast.success(
+          targetStatus === "live"
+            ? "EPC Installer published live to public directory!"
+            : "EPC changes approved (not yet public live)."
+        );
         router.refresh();
       } else {
         toast.error(res.message);
       }
     } catch (err: any) {
-      toast.error(err?.message || "Failed to approve EPC Installer");
+      toast.error(err?.message || "Failed to update EPC status");
     } finally {
       setProcessingId(null);
     }
@@ -123,6 +134,18 @@ export function EpcModerationQueue({ epcs }: { epcs: EpcItem[] }) {
         </button>
 
         <button
+          onClick={() => setActiveTab("approved")}
+          className={`px-5 py-2 rounded text-xs font-bold transition-colors cursor-pointer flex items-center gap-2 ${
+            activeTab === "approved"
+              ? "bg-navy-deep text-white shadow-sm"
+              : "text-slate-custom hover:text-navy-deep"
+          }`}
+        >
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          Approved (Not Live) ({approvedEpcs.length})
+        </button>
+
+        <button
           onClick={() => setActiveTab("live")}
           className={`px-5 py-2 rounded text-xs font-bold transition-colors cursor-pointer flex items-center gap-2 ${
             activeTab === "live"
@@ -164,7 +187,7 @@ export function EpcModerationQueue({ epcs }: { epcs: EpcItem[] }) {
         <div className="text-center py-20 bg-white border border-line rounded-[4px] shadow-sm">
           <Briefcase className="w-12 h-12 text-slate-custom/30 mx-auto mb-3" />
           <h4 className="font-fraunces font-semibold text-lg text-navy-deep">
-            No {activeTab === "pending" ? "pending" : activeTab === "live" ? "live" : activeTab === "changes_requested" ? "changes requested" : "draft"} installers
+            No {activeTab === "pending" ? "pending" : activeTab === "approved" ? "approved" : activeTab === "live" ? "live" : activeTab === "changes_requested" ? "changes requested" : "draft"} installers
           </h4>
           <p className="text-xs text-slate-custom mt-1">
             {activeTab === "pending"
@@ -176,7 +199,22 @@ export function EpcModerationQueue({ epcs }: { epcs: EpcItem[] }) {
         </div>
       ) : (
         <div className="space-y-4">
-          {displayedEpcs.map((b) => (
+          {displayedEpcs.map((b) => {
+            const { score, missing } = getEpcCompleteness(
+              b,
+              b.officesCount || 0,
+              b.projectsCount || 0
+            );
+            const scoreColor =
+              score >= 80
+                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                : score >= 50
+                ? "bg-amber-50 text-amber-700 border-amber-200"
+                : "bg-rose-50 text-rose-700 border-rose-200";
+            const barColor =
+              score >= 80 ? "bg-emerald-500" : score >= 50 ? "bg-amber-500" : "bg-rose-500";
+
+            return (
             <div
               key={b.id}
               className="bg-white border border-line rounded-[4px] p-6 shadow-sm hover:border-amber transition-all space-y-4"
@@ -196,7 +234,7 @@ export function EpcModerationQueue({ epcs }: { epcs: EpcItem[] }) {
                       <h3 className="font-fraunces font-bold text-base md:text-lg text-navy-deep">
                         {b.companyName}
                       </h3>
-                      {b.isVerified && (
+                      {b.status === "live" && b.isVerified && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber/15 text-amber-deep border border-amber/30 px-2 py-0.5 rounded-full">
                           <CheckCircle2 className="w-3 h-3" /> Verified
                         </span>
@@ -220,11 +258,25 @@ export function EpcModerationQueue({ epcs }: { epcs: EpcItem[] }) {
                   </div>
                 </div>
 
-                {/* Status Badge */}
-                <div>
+                {/* Status Badge + Completeness % */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div
+                    className={`inline-flex items-center gap-2 text-[11px] font-bold font-ibm-plex-mono border px-2.5 py-1 rounded-full ${scoreColor}`}
+                    title={missing.length > 0 ? `Missing: ${missing.join(", ")}` : "All profile fields completed"}
+                  >
+                    <span>{score}% Complete</span>
+                    <span className="w-12 h-1.5 bg-black/10 rounded-full overflow-hidden inline-block">
+                      <span className={`block h-full ${barColor}`} style={{ width: `${score}%` }} />
+                    </span>
+                  </div>
                   {b.status === "live" && (
-                    <span className="inline-flex items-center gap-1 text-xs font-bold bg-good-bg text-good border border-good/30 px-3 py-1 rounded-full">
+                    <span className="inline-flex items-center gap-1 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 rounded-full">
                       <CheckCircle2 className="w-3.5 h-3.5" /> Live & Published
+                    </span>
+                  )}
+                  {b.status === "approved" && (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold bg-navy-deep/10 text-navy-deep border border-navy-deep/20 px-3 py-1 rounded-full">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Approved (Not Live)
                     </span>
                   )}
                   {b.status === "pending_review" && (
@@ -324,15 +376,40 @@ export function EpcModerationQueue({ epcs }: { epcs: EpcItem[] }) {
 
               {/* Admin Actions Footer */}
               <div className="pt-3 border-t border-line flex items-center justify-between flex-wrap gap-3">
-                <div className="flex items-center gap-2">
-                  {b.status !== "live" && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  {b.status !== "approved" && b.status !== "live" && (
                     <button
-                      onClick={() => handleApprove(b.id)}
+                      type="button"
+                      onClick={() => handleStatusChange(b.id, "approved")}
                       disabled={processingId === b.id}
-                      className="px-4 py-1.5 bg-good hover:bg-green-700 text-white font-bold text-xs rounded-[3px] transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+                      className="px-4 py-2 bg-navy-deep hover:bg-navy-deep/90 text-white font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shadow-xs font-space-grotesk"
+                      title="Approve changes without publishing to public directory yet"
                     >
-                      {processingId === b.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                      Approve & Publish Live
+                      {processingId === b.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5 text-amber" />}
+                      Approve Changes
+                    </button>
+                  )}
+
+                  {b.status !== "live" ? (
+                    <button
+                      type="button"
+                      onClick={() => handleStatusChange(b.id, "live")}
+                      disabled={processingId === b.id}
+                      className="px-4 py-2 bg-teal hover:bg-teal/90 text-white font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shadow-xs font-space-grotesk"
+                      title={score < 80 ? `Profile is only ${score}% complete (${missing.length} fields missing)` : "Publish live to public directory"}
+                    >
+                      {processingId === b.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                      Publish Live
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleStatusChange(b.id, "approved")}
+                      disabled={processingId === b.id}
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-navy-deep border border-line font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center gap-1.5 font-space-grotesk"
+                    >
+                      {processingId === b.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
+                      Unpublish (Keep Approved)
                     </button>
                   )}
 
@@ -347,16 +424,24 @@ export function EpcModerationQueue({ epcs }: { epcs: EpcItem[] }) {
                   )}
                 </div>
 
-                <Link
-                  href={`/epcs/${b.id}`}
-                  target="_blank"
-                  className="text-xs text-navy-deep font-bold hover:text-amber-deep flex items-center gap-1.5"
-                >
-                  <Eye className="w-3.5 h-3.5" /> Preview Public Page
-                </Link>
+                <div className="flex items-center gap-4">
+                  {missing.length > 0 && (
+                    <span className="text-[11px] font-medium text-ink-soft hidden md:inline">
+                      Missing: {missing.slice(0, 3).join(", ")}{missing.length > 3 ? ` +${missing.length - 3} more` : ""}
+                    </span>
+                  )}
+                  <Link
+                    href={`/epcs/${b.id}`}
+                    target="_blank"
+                    className="text-xs text-navy-deep font-bold hover:text-amber-deep flex items-center gap-1.5"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Preview Public Page
+                  </Link>
+                </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

@@ -99,15 +99,15 @@ export default async function OnboardWriterPage() {
 
       {/* Main Tabs */}
       <Tabs defaultValue="table" className="w-full space-y-6">
-        <div className="border-b border-line/60 pb-3">
-          <TabsList className="bg-paper border border-line p-1 rounded-xl">
-            <TabsTrigger value="table" className="rounded-lg text-xs font-bold px-4 py-2 gap-2 data-[state=active]:bg-white data-[state=active]:text-navy-deep data-[state=active]:shadow-xs">
-              <UserCheck className="w-3.5 h-3.5" /> Onboarded Writers ({totalWriters})
+        <div className="border-b border-line">
+          <TabsList className="bg-transparent h-auto p-0 gap-6 rounded-none">
+            <TabsTrigger value="table" className="rounded-none border-b-2 border-transparent bg-transparent px-1 pb-3 pt-1 text-xs font-bold text-slate-custom hover:text-navy-deep data-[state=active]:border-amber data-[state=active]:bg-transparent data-[state=active]:text-navy-deep data-[state=active]:shadow-none gap-2">
+              <UserCheck className="w-3.5 h-3.5" /> Onboarded Writers <span className="px-1.5 py-0.5 rounded-full bg-paper border border-line text-[10px] font-ibm-plex-mono text-ink-soft">{totalWriters}</span>
             </TabsTrigger>
-            <TabsTrigger value="moderation" className="rounded-lg text-xs font-bold px-4 py-2 gap-2 data-[state=active]:bg-white data-[state=active]:text-navy-deep data-[state=active]:shadow-xs">
+            <TabsTrigger value="moderation" className="rounded-none border-b-2 border-transparent bg-transparent px-1 pb-3 pt-1 text-xs font-bold text-slate-custom hover:text-navy-deep data-[state=active]:border-amber data-[state=active]:bg-transparent data-[state=active]:text-navy-deep data-[state=active]:shadow-none gap-2">
               <ShieldCheck className="w-3.5 h-3.5" /> Moderation Queue
             </TabsTrigger>
-            <TabsTrigger value="onboard" className="rounded-lg text-xs font-bold px-4 py-2 gap-2 data-[state=active]:bg-white data-[state=active]:text-navy-deep data-[state=active]:shadow-xs">
+            <TabsTrigger value="onboard" className="rounded-none border-b-2 border-transparent bg-transparent px-1 pb-3 pt-1 text-xs font-bold text-slate-custom hover:text-navy-deep data-[state=active]:border-amber data-[state=active]:bg-transparent data-[state=active]:text-navy-deep data-[state=active]:shadow-none gap-2">
               <UserPlus className="w-3.5 h-3.5" /> Onboard New Writer
             </TabsTrigger>
           </TabsList>

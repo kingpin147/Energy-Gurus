@@ -54,6 +54,7 @@ import { TierSelectorCard } from "@/components/dashboard/tier-selector-card";
 import { useR2Upload } from "@/lib/hooks/use-r2-upload";
 import { LocationPickerModal } from "@/components/shared/LocationPickerModal";
 import { ServiceAreasInput } from "@/components/shared/ServiceAreasInput";
+import { SortableHeader, SortDirection } from "@/components/dashboard/sortable-header";
 import {
   getEpcFullDetails,
   adminUpdateEpcInstaller,
@@ -150,6 +151,18 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
   const [search, setSearch] = useState("");
   const [tierFilter, setTierFilter] = useState<string>("all");
   const [verifiedFilter, setVerifiedFilter] = useState<string>("all");
+  const [completenessFilter, setCompletenessFilter] = useState<"all" | "ready" | "incomplete">("all");
+  const [sortKey, setSortKey] = useState<"company" | "location" | "tier" | "status" | "completeness" | null>(null);
+  const [sortDir, setSortDir] = useState<SortDirection>("asc");
+
+  const handleSort = (key: "company" | "location" | "tier" | "status" | "completeness") => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  };
 
   // View state
   const [viewEpcId, setViewEpcId] = useState<string | null>(null);
@@ -178,6 +191,42 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
   const [deleteTarget, setDeleteTarget] = useState<EpcListItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [togglingLiveId, setTogglingLiveId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isBulkUpdating, setIsBulkUpdating] = useState(false);
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length === filteredEpcs.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredEpcs.map((e) => e.id));
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkGoLive = async () => {
+    if (selectedIds.length === 0) return;
+    setIsBulkUpdating(true);
+    try {
+      await Promise.all(selectedIds.map((id) => adminUpdateEpcStatusAction(id, "live")));
+      setEpcs((prev) =>
+        prev.map((item) =>
+          selectedIds.includes(item.id) ? { ...item, status: "live", isVerified: true } : item
+        )
+      );
+      toast.success(`Published ${selectedIds.length} EPC installer(s) live`);
+      setSelectedIds([]);
+      router.refresh();
+    } catch {
+      toast.error("Failed to publish selected EPCs");
+    } finally {
+      setIsBulkUpdating(false);
+    }
+  };
 
   const handleGoLive = async (epc: EpcListItem) => {
     setTogglingLiveId(epc.id);
@@ -201,27 +250,59 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
     }
   };
 
-  // Filter logic
-  const filteredEpcs = epcs.filter((epc) => {
-    const matchesSearch =
-      !search ||
-      epc.companyName.toLowerCase().includes(search.toLowerCase()) ||
-      (epc.ceoName && epc.ceoName.toLowerCase().includes(search.toLowerCase())) ||
-      (epc.city && epc.city.toLowerCase().includes(search.toLowerCase())) ||
-      (epc.email && epc.email.toLowerCase().includes(search.toLowerCase()));
+  // Filter & Sort logic
+  const filteredEpcs = epcs
+    .filter((epc) => {
+      const matchesSearch =
+        !search ||
+        epc.companyName.toLowerCase().includes(search.toLowerCase()) ||
+        (epc.ceoName && epc.ceoName.toLowerCase().includes(search.toLowerCase())) ||
+        (epc.city && epc.city.toLowerCase().includes(search.toLowerCase())) ||
+        (epc.email && epc.email.toLowerCase().includes(search.toLowerCase()));
 
-    const matchesTier =
-      tierFilter === "all" || epc.tier?.toLowerCase() === tierFilter.toLowerCase();
+      const matchesTier =
+        tierFilter === "all" || epc.tier?.toLowerCase() === tierFilter.toLowerCase();
 
-    const matchesVerified =
-      verifiedFilter === "all"
-        ? true
-        : verifiedFilter === "verified"
-        ? epc.isVerified === true
-        : epc.isVerified !== true;
+      const matchesStatus =
+        verifiedFilter === "all"
+          ? true
+          : verifiedFilter === "verified"
+          ? epc.isVerified === true
+          : verifiedFilter === "unverified"
+          ? epc.isVerified !== true
+          : epc.status === verifiedFilter;
 
-    return matchesSearch && matchesTier && matchesVerified;
-  });
+      const { score } = getEpcCompleteness(epc, epc.officesCount || 0, epc.projectsCount || 0);
+      const matchesCompleteness =
+        completenessFilter === "all"
+          ? true
+          : completenessFilter === "ready"
+          ? score >= 80
+          : score < 80;
+
+      return matchesSearch && matchesTier && matchesStatus && matchesCompleteness;
+    })
+    .sort((a, b) => {
+      if (!sortKey) return 0;
+      const dir = sortDir === "asc" ? 1 : -1;
+      switch (sortKey) {
+        case "company":
+          return a.companyName.localeCompare(b.companyName) * dir;
+        case "location":
+          return (a.city || "").localeCompare(b.city || "") * dir;
+        case "tier":
+          return (a.tier || "").localeCompare(b.tier || "") * dir;
+        case "status":
+          return (a.status || "").localeCompare(b.status || "") * dir;
+        case "completeness": {
+          const scoreA = getEpcCompleteness(a, a.officesCount || 0, a.projectsCount || 0).score;
+          const scoreB = getEpcCompleteness(b, b.officesCount || 0, b.projectsCount || 0).score;
+          return (scoreA - scoreB) * dir;
+        }
+        default:
+          return 0;
+      }
+    });
 
   // Handle View Click
   const handleOpenView = async (epcId: string) => {
@@ -568,33 +649,108 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
               className="h-10 text-xs rounded-xl bg-slate-50 border border-line px-3 font-medium text-ink focus:outline-none focus:ring-2 focus:ring-amber/30"
             >
               <option value="all">All Status</option>
+              <option value="live">Live</option>
+              <option value="approved">Approved (Not Live)</option>
+              <option value="pending_review">In Review</option>
+              <option value="changes_requested">Changes Needed</option>
+              <option value="draft">Draft</option>
               <option value="verified">Verified</option>
               <option value="unverified">Unverified</option>
             </select>
           </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-custom uppercase tracking-wider">Profile:</span>
+            <select
+              value={completenessFilter}
+              onChange={(e) => setCompletenessFilter(e.target.value as "all" | "ready" | "incomplete")}
+              className="h-10 text-xs rounded-xl bg-slate-50 border border-line px-3 font-medium text-ink focus:outline-none focus:ring-2 focus:ring-amber/30"
+            >
+              <option value="all">All Completeness</option>
+              <option value="ready">Ready (≥ 80%)</option>
+              <option value="incomplete">Needs Info (&lt; 80%)</option>
+            </select>
+          </div>
+
+          {(search || tierFilter !== "all" || verifiedFilter !== "all" || completenessFilter !== "all") && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearch("");
+                setTierFilter("all");
+                setVerifiedFilter("all");
+                setCompletenessFilter("all");
+              }}
+              className="h-10 px-3 text-xs font-bold text-slate-custom hover:text-navy-deep rounded-xl"
+            >
+              <X className="w-3.5 h-3.5 mr-1" /> Clear
+            </Button>
+          )}
         </div>
       </div>
 
       {/* Table & Mobile Stacked View Container */}
+      {/* Bulk Action Pill Bar */}
+      {selectedIds.length > 0 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-amber/10 border border-amber/30 shadow-2xs">
+          <span className="text-xs font-bold text-navy-deep font-ibm-plex-mono">
+            {selectedIds.length} installer{selectedIds.length > 1 ? "s" : ""} selected
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              disabled={isBulkUpdating}
+              onClick={handleBulkGoLive}
+              className="h-8 px-3.5 rounded-full bg-teal hover:bg-teal/90 text-white text-xs font-bold gap-1.5 shadow-2xs"
+            >
+              {isBulkUpdating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+              Publish Selected Live
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSelectedIds([])}
+              className="h-8 px-3 rounded-full border-line bg-white text-xs font-bold text-slate-600"
+            >
+              Clear
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Card */}
       <div className="bg-white border border-line rounded-2xl shadow-xs overflow-hidden">
         {/* Desktop Data Table */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[900px]">
+          <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-paper/70 border-b border-line text-[11px] font-bold uppercase tracking-wider text-slate-500 font-ibm-plex-mono">
-                <th className="p-4">Company</th>
-                <th className="p-4">CEO / Contact</th>
-                <th className="p-4">Location</th>
-                <th className="p-4">Tier</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Completeness</th>
-                <th className="p-4 text-right">Actions</th>
+                <th className="pl-4 pr-2 py-3.5 w-10">
+                  <input
+                    type="checkbox"
+                    checked={filteredEpcs.length > 0 && selectedIds.length === filteredEpcs.length}
+                    onChange={toggleSelectAll}
+                    aria-label="Select all EPC installers"
+                    className="w-4 h-4 rounded accent-amber cursor-pointer"
+                  />
+                </th>
+                <SortableHeader label="Company" sortKey="company" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} className="px-3 py-3.5" />
+                <th className="px-3 py-3.5">CEO / Contact</th>
+                <SortableHeader label="Location" sortKey="location" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} className="px-3 py-3.5" />
+                <SortableHeader label="Tier" sortKey="tier" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} className="px-3 py-3.5" />
+                <SortableHeader label="Status" sortKey="status" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} className="px-3 py-3.5" />
+                <SortableHeader label="Completeness" sortKey="completeness" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} align="right" className="px-3 py-3.5" />
+                <th className="px-3 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line/60">
               {filteredEpcs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-12 text-center text-slate-custom">
+                  <td colSpan={8} className="p-12 text-center text-slate-custom">
                     <Building2 className="w-12 h-12 mx-auto text-slate-300 mb-3" />
                     <p className="font-bold text-navy-deep font-space-grotesk text-base">No EPC Installers found</p>
                     <p className="text-xs text-slate-custom mt-1">Try adjusting search parameters or onboarding a new installer.</p>
@@ -618,9 +774,25 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
                   const barColorClass =
                     score >= 80 ? "bg-emerald-500" : score >= 50 ? "bg-amber-500" : "bg-rose-500";
 
+                  const isSelected = selectedIds.includes(epc.id);
+
                   return (
-                  <tr key={epc.id} className="hover:bg-paper/40 transition-colors group">
-                    <td className="p-4">
+                  <tr
+                    key={epc.id}
+                    className={`transition-colors group ${
+                      isSelected ? "bg-amber/5 hover:bg-amber/10" : "hover:bg-paper/40"
+                    }`}
+                  >
+                    <td className="pl-4 pr-2 py-3.5">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectOne(epc.id)}
+                        aria-label={`Select ${epc.companyName}`}
+                        className="w-4 h-4 rounded accent-amber cursor-pointer"
+                      />
+                    </td>
+                    <td className="px-3 py-3.5 max-w-[200px]">
                       <div className="flex items-center gap-3">
                         <Avatar className="h-10 w-10 border border-line shadow-xs rounded-xl shrink-0">
                           <AvatarImage src={epc.logoUrl || undefined} />
@@ -640,24 +812,24 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
                       </div>
                     </td>
 
-                    <td className="p-4 text-sm">
-                      <div className="font-semibold text-navy-deep">{epc.ceoName || "N/A"}</div>
+                    <td className="px-3 py-3.5 text-sm max-w-[160px]">
+                      <div className="font-semibold text-navy-deep truncate">{epc.ceoName || "N/A"}</div>
                       {epc.contactNo && (
-                        <div className="text-xs text-slate-custom flex items-center gap-1 mt-0.5 font-ibm-plex-mono">
+                        <div className="text-xs text-slate-custom flex items-center gap-1 mt-0.5 font-ibm-plex-mono truncate">
                           <Phone className="w-3 h-3 text-slate-400 shrink-0" /> {epc.contactNo}
                         </div>
                       )}
                     </td>
 
-                    <td className="p-4 text-sm text-slate-custom">
-                      <div className="flex items-center gap-1 font-medium text-navy-deep">
+                    <td className="px-3 py-3.5 text-sm text-slate-custom max-w-[140px]">
+                      <div className="flex items-center gap-1 font-medium text-navy-deep truncate">
                         <MapPin className="w-3.5 h-3.5 text-amber shrink-0" />
                         {epc.city || "Pakistan"}
                       </div>
-                      {epc.area && <div className="text-xs text-slate-400 truncate max-w-[150px] font-ibm-plex-mono">{epc.area}</div>}
+                      {epc.area && <div className="text-xs text-slate-400 truncate max-w-[130px] font-ibm-plex-mono">{epc.area}</div>}
                     </td>
 
-                    <td className="p-4">
+                    <td className="px-3 py-3.5">
                       <span
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold capitalize font-ibm-plex-mono border ${
                           epc.tier === "gold"
@@ -672,33 +844,33 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
                       </span>
                     </td>
 
-                    <td className="p-4">
+                    <td className="px-3 py-3.5">
                       {isLive ? (
-                        <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 gap-1 text-xs py-0.5 font-ibm-plex-mono">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Live
+                        <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 gap-1 text-[11px] py-0.5 font-ibm-plex-mono whitespace-nowrap">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Live
                         </Badge>
                       ) : isApproved ? (
-                        <Badge variant="outline" className="bg-navy-deep/10 text-navy-deep border-navy-deep/20 gap-1 text-xs py-0.5 font-ibm-plex-mono">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-navy-deep" /> Approved
+                        <Badge variant="outline" className="bg-navy-deep/10 text-navy-deep border-navy-deep/20 gap-1 text-[11px] py-0.5 font-ibm-plex-mono whitespace-nowrap">
+                          <CheckCircle2 className="w-3 h-3 text-navy-deep" /> Approved
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 gap-1 text-xs py-0.5 font-ibm-plex-mono">
-                          <AlertCircle className="w-3.5 h-3.5 text-amber-600" /> {epc.status === "pending_review" ? "Pending Review" : epc.status === "changes_requested" ? "Changes Needed" : "Draft"}
+                        <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 gap-1 text-[11px] py-0.5 font-ibm-plex-mono whitespace-nowrap">
+                          <AlertCircle className="w-3 h-3 text-amber-600" /> {epc.status === "pending_review" ? "Pending" : epc.status === "changes_requested" ? "Changes" : "Draft"}
                         </Badge>
                       )}
                     </td>
 
-                    <td className="p-4">
+                    <td className="px-3 py-3.5">
                       <div
-                        className="space-y-1.5 min-w-[110px]"
+                        className="space-y-1.5 min-w-[90px] text-right tabular-nums"
                         title={missing.length > 0 ? `Missing: ${missing.join(", ")}` : "Profile 100% complete"}
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span className="text-[10px] text-slate-400 font-ibm-plex-mono">
+                            {missing.length === 0 ? "Full" : `${missing.length} left`}
+                          </span>
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold font-ibm-plex-mono border ${scoreBadgeClass}`}>
                             {score}%
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-ibm-plex-mono">
-                            {missing.length === 0 ? "Complete" : `${missing.length} left`}
                           </span>
                         </div>
                         <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -707,8 +879,8 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
                       </div>
                     </td>
 
-                    <td className="p-4 text-right">
-                      <div className="flex items-center justify-end gap-1">
+                    <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-0.5">
                         {!isLive && (
                           <Button
                             variant="ghost"
@@ -716,7 +888,7 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
                             disabled={togglingLiveId === epc.id}
                             onClick={() => handleGoLive(epc)}
                             title="Publish Live to public directory"
-                            className="h-8 px-2.5 rounded-lg text-[11px] font-bold gap-1 text-navy-deep hover:text-teal hover:bg-teal/10 transition-colors"
+                            className="h-8 px-2 rounded-lg text-[11px] font-bold gap-1 text-navy-deep hover:text-teal hover:bg-teal/10 transition-colors"
                           >
                             {togglingLiveId === epc.id ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />

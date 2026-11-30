@@ -22,7 +22,9 @@ import {
   AlertTriangle,
   Clock,
   Check,
-  Globe
+  Globe,
+  Filter,
+  X
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,6 +50,7 @@ import { getWriterCompleteness } from "@/lib/utils/completeness";
 import { useRouter } from "next/navigation";
 import { UploadZone } from "@/components/ui/upload-zone";
 import { useR2Upload } from "@/lib/hooks/use-r2-upload";
+import { SortableHeader, SortDirection } from "@/components/dashboard/sortable-header";
 
 export interface WriterListItem {
   id: string;
@@ -75,6 +78,18 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
   }, [initialWriters]);
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [completenessFilter, setCompletenessFilter] = useState<"all" | "ready" | "incomplete">("all");
+  const [sortKey, setSortKey] = useState<"author" | "articles" | "status" | "completeness" | null>(null);
+  const [sortDir, setSortDir] = useState<SortDirection>("asc");
+
+  const handleSort = (key: "author" | "articles" | "status" | "completeness") => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  };
 
   // View modal state
   const [viewingWriter, setViewingWriter] = useState<any | null>(null);
@@ -137,21 +152,50 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
   const editWords = editBio.trim() ? editBio.trim().split(/\s+/).filter(Boolean) : [];
   const editWordCount = editWords.length;
 
-  // Filtering
-  const filteredWriters = writers.filter((w) => {
-    const matchesSearch =
-      w.name.toLowerCase().includes(search.toLowerCase()) ||
-      w.userEmail.toLowerCase().includes(search.toLowerCase()) ||
-      (w.designation && w.designation.toLowerCase().includes(search.toLowerCase()));
+  // Filtering & Sorting
+  const filteredWriters = writers
+    .filter((w) => {
+      const matchesSearch =
+        w.name.toLowerCase().includes(search.toLowerCase()) ||
+        w.userEmail.toLowerCase().includes(search.toLowerCase()) ||
+        (w.designation && w.designation.toLowerCase().includes(search.toLowerCase()));
 
-    const matchesStatus =
-      selectedStatus === "all" ||
-      (selectedStatus === "approved" && w.status === "approved") ||
-      (selectedStatus === "pending" && w.status === "pending_review") ||
-      (selectedStatus === "changes" && w.status === "changes_requested");
+      const matchesStatus =
+        selectedStatus === "all" ||
+        (selectedStatus === "approved" && w.status === "approved") ||
+        (selectedStatus === "pending" && w.status === "pending_review") ||
+        (selectedStatus === "changes" && w.status === "changes_requested") ||
+        (selectedStatus === "draft" && w.status === "draft");
 
-    return matchesSearch && matchesStatus;
-  });
+      const { score } = getWriterCompleteness(w);
+      const matchesCompleteness =
+        completenessFilter === "all"
+          ? true
+          : completenessFilter === "ready"
+          ? score >= 80
+          : score < 80;
+
+      return matchesSearch && matchesStatus && matchesCompleteness;
+    })
+    .sort((a, b) => {
+      if (!sortKey) return 0;
+      const dir = sortDir === "asc" ? 1 : -1;
+      switch (sortKey) {
+        case "author":
+          return a.name.localeCompare(b.name) * dir;
+        case "articles":
+          return ((a.articlesCount || 0) - (b.articlesCount || 0)) * dir;
+        case "status":
+          return (a.status || "").localeCompare(b.status || "") * dir;
+        case "completeness": {
+          const scoreA = getWriterCompleteness(a).score;
+          const scoreB = getWriterCompleteness(b).score;
+          return (scoreA - scoreB) * dir;
+        }
+        default:
+          return 0;
+      }
+    });
 
   const handleOpenView = async (w: WriterListItem) => {
     setIsViewLoading(true);
@@ -271,28 +315,63 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
   return (
     <div className="space-y-6">
       {/* Search and Filters */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-line shadow-sm">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-custom absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search author name, email, or designation..."
-            className="pl-10 h-10 rounded-xl bg-slate-50 border-line text-sm"
-          />
+      <div className="space-y-3 bg-white p-4 rounded-2xl border border-line shadow-sm">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-custom absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search author name, email, or designation..."
+              className="pl-10 h-10 rounded-xl bg-slate-50 border-line text-sm"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              <Filter className="w-3.5 h-3.5 text-slate-custom" />
+              <select
+                value={completenessFilter}
+                onChange={(e) => setCompletenessFilter(e.target.value as "all" | "ready" | "incomplete")}
+                aria-label="Filter by completeness"
+                className="h-9 text-xs rounded-xl bg-slate-50 border border-line px-3 font-medium text-ink focus:outline-none focus:ring-2 focus:ring-amber/30"
+              >
+                <option value="all">All Completeness</option>
+                <option value="ready">Ready (≥ 80%)</option>
+                <option value="incomplete">Needs Info (&lt; 80%)</option>
+              </select>
+            </div>
+
+            {(search || selectedStatus !== "all" || completenessFilter !== "all") && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSearch("");
+                  setSelectedStatus("all");
+                  setCompletenessFilter("all");
+                }}
+                className="h-9 px-3 text-xs font-bold text-slate-custom hover:text-navy-deep rounded-xl"
+              >
+                <X className="w-3.5 h-3.5 mr-1" /> Clear
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 pt-1 border-t border-line/50">
           {[
             { label: "All Writers", val: "all" },
             { label: "Approved", val: "approved" },
             { label: "In Review", val: "pending" },
             { label: "Changes Needed", val: "changes" },
+            { label: "Drafts", val: "draft" },
           ].map((item) => (
             <button
               key={item.val}
               onClick={() => setSelectedStatus(item.val)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 selectedStatus === item.val
                   ? "bg-amber text-ink shadow-sm"
                   : "bg-slate-100 text-slate-custom hover:bg-slate-200"
@@ -323,12 +402,12 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
               <table className="w-full text-left border-collapse min-w-[850px]">
                 <thead>
                   <tr className="bg-paper/70 border-b border-line text-[11px] font-bold uppercase tracking-wider text-slate-500 font-ibm-plex-mono">
-                    <th className="p-5">Author</th>
+                    <SortableHeader label="Author" sortKey="author" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} className="p-5" />
                     <th className="p-5">Designation</th>
-                    <th className="p-5">Articles</th>
+                    <SortableHeader label="Articles" sortKey="articles" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} align="right" className="p-5" />
                     <th className="p-5">Social Handles</th>
-                    <th className="p-5">Status</th>
-                    <th className="p-5">Completeness</th>
+                    <SortableHeader label="Status" sortKey="status" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} className="p-5" />
+                    <SortableHeader label="Completeness" sortKey="completeness" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} align="right" className="p-5" />
                     <th className="p-5 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -379,8 +458,8 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
                           {w.bio && <p className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">{w.bio}</p>}
                         </td>
 
-                        <td className="p-5">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold font-ibm-plex-mono bg-amber/10 text-amber-deep border border-amber/20">
+                        <td className="p-5 text-right tabular-nums">
+                          <span className="inline-flex items-center justify-end gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold font-ibm-plex-mono bg-amber/10 text-amber-deep border border-amber/20">
                             <FileText className="w-3.5 h-3.5 text-amber" /> {w.articlesCount || 0} Articles
                           </span>
                         </td>
@@ -439,17 +518,17 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
                           )}
                         </td>
 
-                        <td className="p-5">
+                        <td className="p-5 text-right tabular-nums">
                           <div
-                            className="space-y-1.5 min-w-[110px]"
+                            className="space-y-1.5 min-w-[100px] ml-auto"
                             title={missing.length > 0 ? `Missing: ${missing.join(", ")}` : "Profile 100% complete"}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold font-ibm-plex-mono border ${scoreBadgeClass}`}>
-                                {score}%
-                              </span>
+                            <div className="flex items-center justify-end gap-2">
                               <span className="text-[10px] text-slate-400 font-ibm-plex-mono">
                                 {missing.length === 0 ? "Complete" : `${missing.length} left`}
+                              </span>
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold font-ibm-plex-mono border ${scoreBadgeClass}`}>
+                                {score}%
                               </span>
                             </div>
                             <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">

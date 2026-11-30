@@ -21,6 +21,7 @@ import { Badge } from "../ui/badge";
 import Link from "next/link";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
+import { formatShortDate } from "@/lib/utils/date";
 
 type Notification = {
     id: string;
@@ -153,7 +154,7 @@ export function NotificationBell() {
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-center justify-between gap-2 mb-0.5">
                                                 <span className={`text-xs font-black tracking-tight truncate ${!n.isRead ? 'text-graphite' : 'text-slate-custom'}`}>{n.title}</span>
-                                                <span className="text-[10px] text-slate-custom whitespace-nowrap opacity-60 font-bold">{new Date(n.createdAt).toLocaleDateString()}</span>
+                                                <span className="text-[10px] text-slate-custom whitespace-nowrap opacity-60 font-bold">{formatShortDate(n.createdAt)}</span>
                                             </div>
                                             <p className={`text-xs leading-relaxed line-clamp-2 ${!n.isRead ? 'text-slate-custom font-medium' : 'text-slate-custom/60'}`}>{n.message}</p>
                                         </div>

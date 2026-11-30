@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { formatShortDate } from "@/lib/utils/date";
 import {
   Building2,
   Package,
@@ -1046,7 +1047,7 @@ export function BrandSubmissionEditor({
                             {art.category}
                           </span>
                           <span className="text-[11px] text-slate-custom">
-                            {new Date(art.createdAt).toLocaleDateString()}
+                            {formatShortDate(art.createdAt)}
                           </span>
                         </div>
                         <h4 className="font-bold text-sm text-navy-deep mt-1">{art.title}</h4>

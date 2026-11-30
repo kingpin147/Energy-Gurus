@@ -27,7 +27,8 @@ import {
   Award,
   Share2,
   Upload,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Filter
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +58,7 @@ import { useRouter } from "next/navigation";
 import { UploadZone } from "@/components/ui/upload-zone";
 import { useR2Upload } from "@/lib/hooks/use-r2-upload";
 import { MultiPhotoUpload, SinglePhotoUpload } from "@/components/dashboard/multi-media-upload";
+import { SortableHeader, SortDirection } from "@/components/dashboard/sortable-header";
 
 const DEFAULT_CATEGORIES = [
   "Inverters",
@@ -114,6 +116,23 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
   }, [initialBrands]);
   const [search, setSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [originFilter, setOriginFilter] = useState<string>("all");
+  const [completenessFilter, setCompletenessFilter] = useState<"all" | "ready" | "incomplete">("all");
+  const [sortKey, setSortKey] = useState<"brand" | "origin" | "products" | "status" | "completeness" | null>(null);
+  const [sortDir, setSortDir] = useState<SortDirection>("asc");
+
+  const handleSort = (key: "brand" | "origin" | "products" | "status" | "completeness") => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("asc");
+    }
+  };
+
+  const uniqueOrigins = Array.from(
+    new Set(brands.map((b) => b.countryOfOrigin?.trim()).filter((v): v is string => Boolean(v)))
+  ).sort((a, b) => a.localeCompare(b));
 
   // View modal state
   const [viewingBrand, setViewingBrand] = useState<any | null>(null);
@@ -182,25 +201,108 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
     setCustomCategory("");
   };
 
-  // Filtering
-  const filteredBrands = brands.filter((b) => {
-    const matchesSearch =
-      b.brandName.toLowerCase().includes(search.toLowerCase()) ||
-      (b.userEmail && b.userEmail.toLowerCase().includes(search.toLowerCase())) ||
-      (b.countryOfOrigin && b.countryOfOrigin.toLowerCase().includes(search.toLowerCase()));
+  // Filtering & Sorting
+  const filteredBrands = brands
+    .filter((b) => {
+      const matchesSearch =
+        b.brandName.toLowerCase().includes(search.toLowerCase()) ||
+        (b.userEmail && b.userEmail.toLowerCase().includes(search.toLowerCase())) ||
+        (b.countryOfOrigin && b.countryOfOrigin.toLowerCase().includes(search.toLowerCase()));
 
-    const matchesStatus =
-      selectedStatus === "all" ||
-      (selectedStatus === "verified" && b.isVerified) ||
-      (selectedStatus === "live" && b.status === "live") ||
-      (selectedStatus === "approved" && b.status === "approved") ||
-      (selectedStatus === "pending" && b.status === "pending_review") ||
-      (selectedStatus === "draft" && b.status === "draft");
+      const matchesStatus =
+        selectedStatus === "all" ||
+        (selectedStatus === "verified" && b.isVerified) ||
+        (selectedStatus === "live" && b.status === "live") ||
+        (selectedStatus === "approved" && b.status === "approved") ||
+        (selectedStatus === "pending" && b.status === "pending_review") ||
+        (selectedStatus === "draft" && b.status === "draft");
 
-    return matchesSearch && matchesStatus;
-  });
+      const matchesOrigin =
+        originFilter === "all" ||
+        (b.countryOfOrigin?.trim().toLowerCase() === originFilter.toLowerCase());
+
+      const { score } = getBrandCompleteness(b, b.productsCount || 0);
+      const matchesCompleteness =
+        completenessFilter === "all"
+          ? true
+          : completenessFilter === "ready"
+          ? score >= 80
+          : score < 80;
+
+      return matchesSearch && matchesStatus && matchesOrigin && matchesCompleteness;
+    })
+    .sort((a, b) => {
+      if (!sortKey) return 0;
+      const dir = sortDir === "asc" ? 1 : -1;
+      switch (sortKey) {
+        case "brand":
+          return a.brandName.localeCompare(b.brandName) * dir;
+        case "origin":
+          return (a.countryOfOrigin || "").localeCompare(b.countryOfOrigin || "") * dir;
+        case "products":
+          return ((a.productsCount || 0) - (b.productsCount || 0)) * dir;
+        case "status":
+          return (a.status || "").localeCompare(b.status || "") * dir;
+        case "completeness": {
+          const scoreA = getBrandCompleteness(a, a.productsCount || 0).score;
+          const scoreB = getBrandCompleteness(b, b.productsCount || 0).score;
+          return (scoreA - scoreB) * dir;
+        }
+        default:
+          return 0;
+      }
+    });
 
   const [togglingLiveId, setTogglingLiveId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isBulkPublishing, setIsBulkPublishing] = useState(false);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAll = () => {
+    const visibleIds = filteredBrands.map((b) => b.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+    setSelectedIds(allSelected ? [] : visibleIds);
+  };
+
+  const handleBulkPublishLive = async () => {
+    const targets = brands.filter((b) => selectedIds.includes(b.id) && b.status !== "live");
+    if (targets.length === 0) {
+      toast.info("All selected brands are already Live.");
+      return;
+    }
+    setIsBulkPublishing(true);
+    try {
+      const results = await Promise.all(
+        targets.map((b) => adminUpdateBrandStatusAction(b.id, "live"))
+      );
+      const succeededIds = targets
+        .filter((_, idx) => results[idx]?.success)
+        .map((b) => b.id);
+      if (succeededIds.length > 0) {
+        setBrands((prev) =>
+          prev.map((item) =>
+            succeededIds.includes(item.id)
+              ? { ...item, status: "live", isVerified: true }
+              : item
+          )
+        );
+        toast.success(`Published ${succeededIds.length} brand(s) Live`);
+        setSelectedIds([]);
+        router.refresh();
+      } else {
+        toast.error("Failed to publish selected brands");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Bulk publish failed");
+    } finally {
+      setIsBulkPublishing(false);
+    }
+  };
 
   const handleToggleLive = async (b: BrandListItem) => {
     const nextStatus = b.status === "live" ? "approved" : "live";
@@ -372,18 +474,67 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
   return (
     <div className="space-y-6">
       {/* Search and Filters */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-line shadow-sm">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-custom absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search brand name, email, or country..."
-            className="pl-10 h-10 rounded-xl bg-slate-50 border-line text-sm"
-          />
+      <div className="space-y-3 bg-white p-4 rounded-2xl border border-line shadow-sm">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-custom absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search brand name, email, or country..."
+              className="pl-10 h-10 rounded-xl bg-slate-50 border-line text-sm"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              <Filter className="w-3.5 h-3.5 text-slate-custom" />
+              <select
+                value={originFilter}
+                onChange={(e) => setOriginFilter(e.target.value)}
+                aria-label="Filter by origin"
+                className="h-9 text-xs rounded-xl bg-slate-50 border border-line px-3 font-medium text-ink focus:outline-none focus:ring-2 focus:ring-amber/30"
+              >
+                <option value="all">All Origins</option>
+                {uniqueOrigins.map((origin) => (
+                  <option key={origin} value={origin}>
+                    {origin}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <select
+              value={completenessFilter}
+              onChange={(e) => setCompletenessFilter(e.target.value as "all" | "ready" | "incomplete")}
+              aria-label="Filter by completeness"
+              className="h-9 text-xs rounded-xl bg-slate-50 border border-line px-3 font-medium text-ink focus:outline-none focus:ring-2 focus:ring-amber/30"
+            >
+              <option value="all">All Completeness</option>
+              <option value="ready">Ready (≥ 80%)</option>
+              <option value="incomplete">Needs Info (&lt; 80%)</option>
+            </select>
+
+            {(search || selectedStatus !== "all" || originFilter !== "all" || completenessFilter !== "all") && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSearch("");
+                  setSelectedStatus("all");
+                  setOriginFilter("all");
+                  setCompletenessFilter("all");
+                }}
+                className="h-9 px-3 text-xs font-bold text-slate-custom hover:text-navy-deep rounded-xl"
+              >
+                <X className="w-3.5 h-3.5 mr-1" /> Clear
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 pt-1 border-t border-line/50">
           {[
             { label: "All Brands", val: "all" },
             { label: "Verified", val: "verified" },
@@ -395,7 +546,7 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
             <button
               key={item.val}
               onClick={() => setSelectedStatus(item.val)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 selectedStatus === item.val
                   ? "bg-amber text-ink shadow-sm"
                   : "bg-slate-100 text-slate-custom hover:bg-slate-200"
@@ -406,6 +557,34 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
           ))}
         </div>
       </div>
+
+      {/* Bulk Action Bar */}
+      {selectedIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-amber/10 border border-amber/30 px-4 py-2.5 rounded-2xl">
+          <span className="text-xs font-bold text-navy-deep font-ibm-plex-mono">
+            {selectedIds.length} brand{selectedIds.length > 1 ? "s" : ""} selected
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleBulkPublishLive}
+              disabled={isBulkPublishing}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-teal text-white hover:bg-teal/90 border border-teal transition-all cursor-pointer disabled:opacity-50"
+            >
+              {isBulkPublishing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+              Publish Selected Live
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold bg-white text-slate-custom hover:text-navy-deep border border-line transition-all cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Table */}
       <div className="bg-white border border-line rounded-3xl overflow-hidden shadow-sm">
@@ -423,16 +602,25 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
           <div>
             {/* Desktop Data Table */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[850px]">
+              <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-paper/70 border-b border-line text-[11px] font-bold uppercase tracking-wider text-slate-500 font-ibm-plex-mono">
-                    <th className="p-5">Brand</th>
-                    <th className="p-5">Origin / HQ</th>
-                    <th className="p-5">Equipment</th>
-                    <th className="p-5">Products</th>
-                    <th className="p-5">Status</th>
-                    <th className="p-5">Completeness</th>
-                    <th className="p-5 text-right">Actions</th>
+                    <th className="py-4 pl-4 pr-2 w-10">
+                      <input
+                        type="checkbox"
+                        checked={filteredBrands.length > 0 && filteredBrands.every((b) => selectedIds.includes(b.id))}
+                        onChange={toggleSelectAll}
+                        aria-label="Select all visible brands"
+                        className="h-4 w-4 rounded border-line accent-amber cursor-pointer"
+                      />
+                    </th>
+                    <SortableHeader label="Brand" sortKey="brand" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} className="py-4 px-3" />
+                    <SortableHeader label="Origin / HQ" sortKey="origin" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} className="py-4 px-3" />
+                    <th className="py-4 px-3">Equipment</th>
+                    <SortableHeader label="Products" sortKey="products" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} align="right" className="py-4 px-3" />
+                    <SortableHeader label="Status" sortKey="status" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} className="py-4 px-3" />
+                    <SortableHeader label="Completeness" sortKey="completeness" activeSortKey={sortKey} sortDir={sortDir} onSort={handleSort} align="right" className="py-4 px-3" />
+                    <th className="py-4 px-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line/60">
@@ -450,10 +638,20 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
                         : "bg-rose-50 text-rose-700 border-rose-200";
                     const barColorClass =
                       score >= 80 ? "bg-emerald-500" : score >= 50 ? "bg-amber-500" : "bg-rose-500";
+                    const isSelected = selectedIds.includes(b.id);
 
                     return (
-                      <tr key={b.id} className="hover:bg-paper/40 transition-colors group">
-                        <td className="p-5">
+                      <tr key={b.id} className={`${isSelected ? "bg-amber/5" : ""} hover:bg-paper/40 transition-colors group`}>
+                        <td className="py-4 pl-4 pr-2">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelect(b.id)}
+                            aria-label={`Select ${b.brandName}`}
+                            className="h-4 w-4 rounded border-line accent-amber cursor-pointer"
+                          />
+                        </td>
+                        <td className="py-4 px-3">
                           <div className="flex items-center gap-3.5">
                             <Avatar className="h-11 w-11 rounded-xl border border-line bg-white shadow-xs shrink-0">
                               <AvatarImage src={b.logoUrl || undefined} className="object-contain p-1" />
@@ -500,8 +698,8 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
                           </div>
                         </td>
 
-                        <td className="p-5">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold font-ibm-plex-mono bg-amber/10 text-amber-deep border border-amber/20">
+                        <td className="py-4 px-3 text-right tabular-nums">
+                          <span className="inline-flex items-center justify-end gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold font-ibm-plex-mono bg-amber/10 text-amber-deep border border-amber/20">
                             <Package className="w-3.5 h-3.5 text-amber" /> {b.productsCount || 0} Models
                           </span>
                         </td>
@@ -530,17 +728,17 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
                           )}
                         </td>
 
-                        <td className="p-5">
+                        <td className="py-4 px-3 text-right tabular-nums">
                           <div
-                            className="space-y-1.5 min-w-[110px]"
+                            className="space-y-1.5 min-w-[100px] ml-auto"
                             title={missing.length > 0 ? `Missing: ${missing.join(", ")}` : "Profile 100% complete"}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold font-ibm-plex-mono border ${scoreBadgeClass}`}>
-                                {score}%
-                              </span>
+                            <div className="flex items-center justify-end gap-2">
                               <span className="text-[10px] text-slate-400 font-ibm-plex-mono">
                                 {missing.length === 0 ? "Complete" : `${missing.length} left`}
+                              </span>
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold font-ibm-plex-mono border ${scoreBadgeClass}`}>
+                                {score}%
                               </span>
                             </div>
                             <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">

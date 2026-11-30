@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { replyToReview } from "@/lib/actions/reviews";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { formatShortDate } from "@/lib/utils/date";
 
 export async function DashboardReviewList({ targetId, targetType }: { targetId: string, targetType: string }) {
     const allReviews = await db.select({
@@ -49,7 +50,7 @@ export async function DashboardReviewList({ targetId, targetType }: { targetId: 
                                 </Avatar>
                                 <div>
                                     <p className="font-bold">{review.userName || "Verified User"}</p>
-                                    <p className="text-xs text-slate-custom">{new Date(review.createdAt).toLocaleDateString()}</p>
+                                    <p className="text-xs text-slate-custom">{formatShortDate(review.createdAt)}</p>
                                 </div>
                             </div>
                             <div className="flex items-center gap-1 text-yellow-500 bg-yellow-500/10 px-3 py-1.5 rounded-xl">
