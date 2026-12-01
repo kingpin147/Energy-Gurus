@@ -63,7 +63,7 @@ export async function DashboardReviewList({ targetId, targetType }: { targetId: 
                         </p>
 
                         {review.reply ? (
-                            <div className="p-6 bg-amber/5 text-ink rounded-2xl border-l-4 border-amber space-y-2">
+                            <div className="p-6 bg-amber/5 text-ink rounded-2xl border border-amber/30 space-y-2">
                                 <p className="text-[10px] font-black uppercase tracking-widest text-amber opacity-60">Your Reply</p>
                                 <p className="text-sm text-graphite leading-relaxed">{review.reply}</p>
                             </div>

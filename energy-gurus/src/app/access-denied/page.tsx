@@ -6,7 +6,7 @@ import { SignOutButton } from "@clerk/nextjs";
 export default function AccessDeniedPage() {
     return (
         <div className="min-h-screen bg-paper/5 flex items-center justify-center p-4">
-            <div className="max-w-md w-full bg-white rounded-[3rem] shadow-2xl p-12 text-center space-y-8 border-t-8 border-amber">
+            <div className="max-w-md w-full bg-white rounded-[3rem] shadow-2xl p-12 text-center space-y-8 border border-line">
                 <div className="w-20 h-20 bg-amber/10 text-ink text-amber rounded-3xl flex items-center justify-center mx-auto">
                     <Lock className="w-10 h-10" />
                 </div>

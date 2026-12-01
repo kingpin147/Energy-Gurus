@@ -5,6 +5,9 @@ import { NextResponse } from "next/server";
 import { getUserRole } from "@/lib/roles";
 import { desc } from "drizzle-orm";
 import { z } from "zod";
+import { escapeCsvCell } from "@/lib/utils/csv";
+
+const MAX_EXPORT_ROWS = 5000;
 
 const reportQuerySchema = z.object({
   type: z.enum(["users", "monitoring", "inquiries"]).default("users"),
@@ -35,23 +38,44 @@ export async function GET(req: Request) {
         let filename = `report_${type}_${Date.now()}.csv`;
 
         if (type === "users") {
-            const data = await db.select().from(users).orderBy(desc(users.createdAt));
+            const data = await db
+                .select({
+                    id: users.id,
+                    name: users.name,
+                    email: users.email,
+                    role: users.role,
+                    isActive: users.isActive,
+                    createdAt: users.createdAt,
+                })
+                .from(users)
+                .orderBy(desc(users.createdAt))
+                .limit(MAX_EXPORT_ROWS);
             const headers = ["ID", "Name", "Email", "Role", "Is Active", "Created At"].join(",");
             const rows = data.map(u => [
-                u.id,
-                `"${(u.name || "").replace(/"/g, '""')}"`,
-                u.email,
-                u.role,
+                escapeCsvCell(u.id),
+                escapeCsvCell(u.name),
+                escapeCsvCell(u.email),
+                escapeCsvCell(u.role),
                 u.isActive ? "Yes" : "No",
                 u.createdAt ? u.createdAt.toISOString() : ""
             ].join(","));
             csvContent = [headers, ...rows].join("\n");
         }
         else if (type === "monitoring") {
-            const data = await db.select().from(monitoringStats).orderBy(desc(monitoringStats.updatedAt)).limit(50);
+            const data = await db
+                .select({
+                    id: monitoringStats.id,
+                    totalPowerFlow: monitoringStats.totalPowerFlow,
+                    gridExport: monitoringStats.gridExport,
+                    selfConsumption: monitoringStats.selfConsumption,
+                    updatedAt: monitoringStats.updatedAt,
+                })
+                .from(monitoringStats)
+                .orderBy(desc(monitoringStats.updatedAt))
+                .limit(50);
             const headers = ["ID", "Power Flow (kW)", "Grid Export (kW)", "Self Consumption (%)", "Updated At"].join(",");
             const rows = data.map(s => [
-                s.id,
+                escapeCsvCell(s.id),
                 s.totalPowerFlow,
                 s.gridExport,
                 s.selfConsumption,
@@ -60,14 +84,25 @@ export async function GET(req: Request) {
             csvContent = [headers, ...rows].join("\n");
         }
         else if (type === "inquiries") {
-            const data = await db.select().from(inquiries).orderBy(desc(inquiries.createdAt));
+            const data = await db
+                .select({
+                    id: inquiries.id,
+                    guestEmail: inquiries.guestEmail,
+                    subject: inquiries.subject,
+                    status: inquiries.status,
+                    inquiryType: inquiries.inquiryType,
+                    createdAt: inquiries.createdAt,
+                })
+                .from(inquiries)
+                .orderBy(desc(inquiries.createdAt))
+                .limit(MAX_EXPORT_ROWS);
             const headers = ["ID", "Sender Email", "Subject", "Status", "Type", "Created At"].join(",");
             const rows = data.map(i => [
-                i.id,
-                i.guestEmail || "N/A",
-                `"${(i.subject || "").replace(/"/g, '""')}"`,
-                i.status,
-                i.inquiryType,
+                escapeCsvCell(i.id),
+                escapeCsvCell(i.guestEmail || "N/A"),
+                escapeCsvCell(i.subject),
+                escapeCsvCell(i.status),
+                escapeCsvCell(i.inquiryType),
                 i.createdAt.toISOString()
             ].join(","));
             csvContent = [headers, ...rows].join("\n");

@@ -3,7 +3,7 @@
 import { db } from "@/db";
 import { inquiries, users, notifications, brands, epcInstallers } from "@/db/schema";
 import { auth } from "@clerk/nextjs/server";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray, gte } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { sendAdminNotificationEmail } from "@/lib/mail";
 
@@ -35,6 +35,31 @@ export async function sendInquiry(formData: FormData) {
         }
 
         const { receiverId, message, guestName, guestEmail, guestPhone, inquiryType } = validated.data;
+
+        // Idempotency guard: ignore identical retry/double-click submissions within 60s
+        const dedupWindowStart = new Date(Date.now() - 60_000);
+        const senderMatch = senderId
+            ? eq(inquiries.senderId, senderId)
+            : guestEmail
+            ? eq(inquiries.guestEmail, guestEmail)
+            : undefined;
+        if (senderMatch) {
+            const [recentDuplicate] = await db
+                .select({ id: inquiries.id })
+                .from(inquiries)
+                .where(
+                    and(
+                        eq(inquiries.receiverId, receiverId),
+                        eq(inquiries.message, message),
+                        senderMatch,
+                        gte(inquiries.createdAt, dedupWindowStart)
+                    )
+                )
+                .limit(1);
+            if (recentDuplicate) {
+                return { success: true, deduplicated: true, message: "Inquiry already received." };
+            }
+        }
 
         let metadata: any = null;
         const metadataString = formData.get("metadata") as string;

@@ -8,7 +8,7 @@ import { CountdownTimer } from "./countdown-timer";
 import { getFeaturedLiveQASession } from "@/lib/utils/live-qa";
 import type { Metadata } from "next";
 
-export async function generateMetadata({ params }: { params: Promise<{ }> }): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<Record<string, never>> }): Promise<Metadata> {
   
   const baseUrl = "https://www.energygurus.online";
   const title = "Live Energy Q&A Sessions | Ask Solar Engineers | EnergyGurus";

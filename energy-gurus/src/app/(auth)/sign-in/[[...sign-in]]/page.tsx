@@ -5,7 +5,7 @@ export default async function SignInPage({
     params,
     searchParams
 }: { 
-    params: Promise<{ }>;
+    params: Promise<Record<string, never>>;
     searchParams: Promise<{ error?: string }>;
 }) {
   

@@ -6,6 +6,11 @@ import { getUserRole } from "@/lib/roles";
 import { syncPendingInvitations } from "@/lib/actions/invitations";
 import { UserManagementClient } from "@/components/dashboard/user-management-client";
 import { auth, createClerkClient } from "@clerk/nextjs/server";
+import { withBackoff } from "@/lib/utils/timeout";
+
+function getServerNowMs() {
+    return Date.now();
+}
 
 export default async function UserManagementPage() {
     const userRole = await getUserRole();
@@ -34,7 +39,10 @@ export default async function UserManagementPage() {
     let clerkUsersMap: Record<string, { email: string | null; lastSignInAt: string | null; lastActiveAt: string | null; createdAt: string | null }> = {};
     try {
         const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
-        const clerkRes = await clerk.users.getUserList({ limit: 500 });
+        const clerkRes = await withBackoff(
+            () => clerk.users.getUserList({ limit: 500 }),
+            { retries: 2, baseDelayMs: 250, timeoutMs: 8000, label: "Clerk user list" }
+        );
         clerkRes.data.forEach(cu => {
             const primaryEmail = cu.emailAddresses[0]?.emailAddress?.toLowerCase().trim() || null;
             const data = {
@@ -91,6 +99,7 @@ export default async function UserManagementPage() {
     });
 
     // Merge Clerk telemetry (lastSignInAt, lastActiveAt) + DB updatedAt + live session presence
+    const nowMs = getServerNowMs();
     const enhancedUsers = allUsers.map(u => {
         const telemetry = (u.clerkId && clerkUsersMap[u.clerkId]) || (u.email && clerkUsersMap[u.email.toLowerCase()]) || null;
         
@@ -101,12 +110,12 @@ export default async function UserManagementPage() {
         );
 
         // Find the latest active timestamp across:
-        // 1. Current session viewing this page (Date.now())
+        // 1. Current session viewing this page (nowMs)
         // 2. DB updatedAt (heartbeat / profile changes)
         // 3. Clerk lastActiveAt
         // 4. Clerk lastSignInAt
         const timestamps: number[] = [
-            isCurrentSessionUser ? Date.now() : 0,
+            isCurrentSessionUser ? nowMs : 0,
             (u as any).updatedAt ? new Date((u as any).updatedAt).getTime() : 0,
             telemetry?.lastActiveAt ? new Date(telemetry.lastActiveAt).getTime() : 0,
             telemetry?.lastSignInAt ? new Date(telemetry.lastSignInAt).getTime() : 0,

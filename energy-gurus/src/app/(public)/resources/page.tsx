@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Input } from "@/components/ui/input";
 import type { Metadata } from "next";
 
-export async function generateMetadata({ params }: { params: Promise<{ }> }): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<Record<string, never>> }): Promise<Metadata> {
   
   const baseUrl = "https://www.energygurus.online";
   const title = "Energy Knowledge Hub & Solar Resources | EnergyGurus";

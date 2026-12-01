@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { AuditRequestForm } from "@/components/forms/audit-request-form";
 import type { Metadata } from "next";
 
-export async function generateMetadata({ params }: { params: Promise<{ }> }): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<Record<string, never>> }): Promise<Metadata> {
   
   const baseUrl = "https://www.energygurus.online";
   const title = "Professional Solar Energy Audits in Pakistan | EnergyGurus";

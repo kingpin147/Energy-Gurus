@@ -9,6 +9,7 @@ import { getUserRole } from "@/lib/roles";
 import { sendInvitationEmail } from "@/lib/mail";
 import { invitationSchema } from "@/lib/validations/schemas";
 import { sanitizeDbError } from "@/lib/utils/errors";
+import { withBackoff } from "@/lib/utils/timeout";
 
 const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
 
@@ -25,17 +26,39 @@ export async function createInvitation(email: string, role: UserRole) {
             return { success: false, message: validated.error.issues[0]?.message || "Invalid invitation data" };
         }
 
+        const normalizedEmail = validated.data.email.toLowerCase().trim();
+
         await db.insert(invitations).values({
-            email: validated.data.email.toLowerCase().trim(),
+            email: normalizedEmail,
             role: validated.data.role
         }).onConflictDoUpdate({
             target: invitations.email,
             set: { role: validated.data.role }
         });
 
+        // Create an official Clerk invitation ticket (notify: false so Brevo sends the branded email)
+        let clerkInviteUrl: string | undefined;
+        try {
+            const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://www.energygurus.online";
+            const clerkInvite = await withBackoff(
+                () =>
+                    clerkClient.invitations.createInvitation({
+                        emailAddress: normalizedEmail,
+                        redirectUrl: `${appUrl}/sign-up`,
+                        notify: false,
+                        ignoreExisting: true,
+                        publicMetadata: { role: validated.data.role },
+                    }),
+                { retries: 2, baseDelayMs: 250, timeoutMs: 8000, label: "Clerk createInvitation" }
+            );
+            clerkInviteUrl = clerkInvite.url ?? undefined;
+        } catch (e) {
+            console.error("Failed to create Clerk invitation ticket:", e);
+        }
+
         let emailSent = false;
         try {
-            await sendInvitationEmail(validated.data.email, validated.data.role);
+            await sendInvitationEmail(normalizedEmail, validated.data.role, clerkInviteUrl);
             emailSent = true;
         } catch (e) {
             console.error("Failed to send invitation email:", e);

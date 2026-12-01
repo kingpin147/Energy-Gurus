@@ -2,7 +2,7 @@
 
 import { db } from "@/db";
 import { reviews, users } from "@/db/schema";
-import { eq, avg, count, and, inArray } from "drizzle-orm";
+import { eq, avg, count, and, inArray, gte } from "drizzle-orm";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { getUserRole } from "@/lib/roles";
@@ -60,15 +60,38 @@ export async function submitReview(formData: FormData) {
 
         const { targetId, targetType, rating, comment, reviewerName, authorEmail, city, productUsed, proofUrl } = validated.data;
 
+        // Admin submissions are auto-approved, public customer reviews go to pending moderation
+        const isAdmin = authorRole === "admin" || authorRole === "super-admin";
+        const initialStatus = isAdmin ? "approved" : "pending";
+
+        // Idempotency guard: ignore identical retry/double-click review submissions within 60s
+        const dedupWindowStart = new Date(Date.now() - 60_000);
+        const [recentDuplicate] = await db
+            .select({ id: reviews.id })
+            .from(reviews)
+            .where(
+                and(
+                    eq(reviews.authorId, authorId),
+                    eq(reviews.targetId, targetId),
+                    eq(reviews.rating, rating),
+                    eq(reviews.comment, comment),
+                    gte(reviews.createdAt, dedupWindowStart)
+                )
+            )
+            .limit(1);
+        if (recentDuplicate) {
+            return {
+                success: true,
+                deduplicated: true,
+                message: isAdmin ? "Review already published." : "Review already submitted for moderation.",
+            };
+        }
+
         if (reviewerName && clerkId) {
             await db.update(users)
                 .set({ name: reviewerName, updatedAt: new Date() })
                 .where(eq(users.clerkId, clerkId));
         }
-
-        // Admin submissions are auto-approved, public customer reviews go to pending moderation
-        const isAdmin = authorRole === "admin" || authorRole === "super-admin";
-        const initialStatus = isAdmin ? "approved" : "pending";
 
         const [newReview] = await db.insert(reviews).values({
             authorId,

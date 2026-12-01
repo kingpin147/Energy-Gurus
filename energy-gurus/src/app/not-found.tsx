@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 export default function NotFoundPage() {
     return (
         <div className="min-h-[75vh] bg-paper/5 flex items-center justify-center p-4">
-            <div className="max-w-xl w-full bg-white rounded-[3rem] shadow-2xl p-12 text-center space-y-8 border-t-8 border-amber relative overflow-hidden">
+            <div className="max-w-xl w-full bg-white rounded-[3rem] shadow-2xl p-12 text-center space-y-8 border border-line relative overflow-hidden">
                 {/* Background decorative elements */}
                 <div className="absolute -top-24 -right-24 w-64 h-64 bg-amber/10 rounded-full blur-3xl opacity-50 pointer-events-none" />
                 <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-amber/5 rounded-full blur-3xl opacity-50 pointer-events-none" />

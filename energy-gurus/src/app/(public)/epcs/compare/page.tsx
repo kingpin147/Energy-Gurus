@@ -7,7 +7,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
-export async function generateMetadata({ params }: { params: Promise<{ }> }): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<Record<string, never>> }): Promise<Metadata> {
   
   const baseUrl = "https://www.energygurus.online";
   const title = "Compare Solar Installers Side-by-Side | EnergyGurus";

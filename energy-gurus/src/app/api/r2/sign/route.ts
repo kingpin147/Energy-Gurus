@@ -34,12 +34,20 @@ function resolveFileType(fileType: string | null | undefined, filename: string):
         case "jpeg": return "image/jpeg";
         case "webp": return "image/webp";
         case "gif": return "image/gif";
-        case "svg": return "image/svg+xml";
         case "pdf": return "application/pdf";
         case "mp4": return "video/mp4";
         case "webm": return "video/webm";
         default: return fileType || "application/octet-stream";
     }
+}
+
+function isAllowedUploadType(fileType: string): boolean {
+    if (fileType === "image/svg+xml") return false;
+    return (
+        fileType.startsWith("image/") ||
+        fileType.startsWith("video/") ||
+        fileType === "application/pdf"
+    );
 }
 
 export async function POST(req: Request) {
@@ -68,12 +76,8 @@ export async function POST(req: Request) {
             const rawFileType = (formData.get("fileType") as string) || file.type;
             const fileType = resolveFileType(rawFileType, file.name);
 
-            const isImage = fileType.startsWith("image/");
-            const isVideo = fileType.startsWith("video/");
-            const isPDF = fileType === "application/pdf";
-
-            if (!isImage && !isVideo && !isPDF) {
-                return new NextResponse(`Unsupported file type: ${fileType}. Allowed: Images, Videos, PDFs.`, { status: 400 });
+            if (!isAllowedUploadType(fileType) || sanitizeExtension(file.name) === "svg") {
+                return new NextResponse(`Unsupported file type: ${fileType}. Allowed: Raster Images, Videos, PDFs.`, { status: 400 });
             }
 
             if (file.size > MAX_SIZE_BYTES) {
@@ -116,12 +120,8 @@ export async function POST(req: Request) {
 
             const fileType = resolveFileType(headerFileType, filename);
 
-            const isImage = fileType.startsWith("image/");
-            const isVideo = fileType.startsWith("video/");
-            const isPDF = fileType === "application/pdf";
-
-            if (!isImage && !isVideo && !isPDF) {
-                return new NextResponse(`Unsupported file type: ${fileType}. Allowed: Images, Videos, PDFs.`, { status: 400 });
+            if (!isAllowedUploadType(fileType) || sanitizeExtension(filename) === "svg") {
+                return new NextResponse(`Unsupported file type: ${fileType}. Allowed: Raster Images, Videos, PDFs.`, { status: 400 });
             }
 
             const ext = sanitizeExtension(filename);
@@ -154,14 +154,24 @@ export async function POST(req: Request) {
             return new NextResponse("Missing filename or contentType", { status: 400 });
         }
 
+        const targetFolder = folder || "uploads";
+        if (!ALLOWED_FOLDERS.includes(targetFolder)) {
+            return new NextResponse(`Invalid upload destination: ${targetFolder}`, { status: 400 });
+        }
+
+        const resolvedType = resolveFileType(fileContentType, filename);
+        if (!isAllowedUploadType(resolvedType) || sanitizeExtension(filename) === "svg") {
+            return new NextResponse(`Unsupported file type: ${resolvedType}.`, { status: 400 });
+        }
+
         const { getPresignedUploadUrl } = await import("@/lib/r2");
         const ext = sanitizeExtension(filename);
-        const key = `${folder || "uploads"}/${uuidv4()}.${ext}`;
-        const uploadUrl = await getPresignedUploadUrl(key, fileContentType);
+        const key = `${targetFolder}/${uuidv4()}.${ext}`;
+        const uploadUrl = await getPresignedUploadUrl(key, resolvedType);
 
         return NextResponse.json({ uploadUrl, key, publicUrl: getPublicUrl(key) });
     } catch (error: any) {
         console.error("R2 Upload Error:", error);
-        return new NextResponse(error?.message || "Failed to process file upload. Please try again.", { status: 500 });
+        return new NextResponse("Failed to process file upload. Please try again.", { status: 500 });
     }
 }

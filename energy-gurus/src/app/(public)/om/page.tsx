@@ -3,7 +3,7 @@ import PricingSection from "@/components/monitoring/PricingSection";
 import RequestForm from "@/components/monitoring/RequestForm";
 import type { Metadata } from "next";
 
-export async function generateMetadata({ params }: { params: Promise<{ }> }): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<Record<string, never>> }): Promise<Metadata> {
   
   const baseUrl = "https://www.energygurus.online";
   const title = "Solar Operations & Maintenance (O&M) Services | EnergyGurus";

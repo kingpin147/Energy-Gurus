@@ -18,7 +18,7 @@ import PricingSection from "@/components/monitoring/PricingSection";
 import RequestForm from "@/components/monitoring/RequestForm";
 import { AdBanner } from "@/components/shared/AdBanner";
 
-export async function generateMetadata({ params }: { params: Promise<{ }> }): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<Record<string, never>> }): Promise<Metadata> {
   
   const baseUrl = "https://www.energygurus.online";
   const title = "Real-Time Solar System Monitoring & Telemetry | EnergyGurus";

@@ -6,6 +6,9 @@ import { getUserRole } from "@/lib/roles";
 import { pruneOldDeveloperLogs } from "@/lib/developer-logger";
 import { sql, eq, desc, and, or } from "drizzle-orm";
 import { createClerkClient } from "@clerk/nextjs/server";
+import { withBackoff } from "@/lib/utils/timeout";
+
+let syncInFlight: Promise<void> | null = null;
 
 export type TimeframeOption = "1d" | "3d" | "7d";
 export type LogTypeFilter = "all" | "user_activity" | "activity" | "error";
@@ -26,9 +29,15 @@ export interface GetLogsOptions {
  * into developer_logs so that real user activity and velocity are always up to date.
  */
 export async function syncUserAuthTelemetryToLogs(): Promise<void> {
-  try {
-    const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
-    const clerkRes = await clerk.users.getUserList({ limit: 200 });
+  if (syncInFlight) return syncInFlight;
+
+  syncInFlight = (async () => {
+    try {
+      const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
+      const clerkRes = await withBackoff(
+        () => clerk.users.getUserList({ limit: 200 }),
+        { retries: 2, baseDelayMs: 250, timeoutMs: 8000, label: "Clerk user list (logs)" }
+      );
 
     const [dbUsers, brandList, epcList, writerList, existingLogs] = await Promise.all([
       db.select({ id: users.id, clerkId: users.clerkId, email: users.email, name: users.name, role: users.role, avatarUrl: users.avatarUrl }).from(users),
@@ -73,11 +82,12 @@ export async function syncUserAuthTelemetryToLogs(): Promise<void> {
       }
     });
 
-    // Purge redundant LOGIN / auth_sessions activity logs so developer logs focus purely on DB CRUD and system events
+    // Purge redundant LOGIN / auth_sessions and legacy 'user' fallback logs
     await db.delete(developerLogs).where(
       or(
         eq(developerLogs.action, "LOGIN"),
-        eq(developerLogs.tableName, "auth_sessions")
+        eq(developerLogs.tableName, "auth_sessions"),
+        eq(developerLogs.userRole, "user")
       )
     );
 
@@ -95,13 +105,16 @@ export async function syncUserAuthTelemetryToLogs(): Promise<void> {
         (u) => u.clerkId === cu.id || (primaryEmail && u.email?.toLowerCase() === primaryEmail)
       );
 
+      // Platform is invite-only: ignore Clerk accounts that are not onboarded in DB
+      if (!dbUser) continue;
+
       const userName =
-        dbUser?.name ||
+        dbUser.name ||
         [cu.firstName, cu.lastName].filter(Boolean).join(" ") ||
         primaryEmail ||
         "User";
 
-      const userRole = dbUser?.role || "user";
+      const userRole = dbUser.role;
       const resolvedAvatar =
         dbUser?.avatarUrl ||
         (dbUser ? avatarMap[dbUser.id] : null) ||
@@ -142,7 +155,12 @@ export async function syncUserAuthTelemetryToLogs(): Promise<void> {
     }
   } catch (err) {
     console.warn("[DeveloperLogs] Telemetry sync warning:", err);
+  } finally {
+    syncInFlight = null;
   }
+  })();
+
+  return syncInFlight;
 }
 
 export async function getDeveloperLogs(options: GetLogsOptions = {}) {

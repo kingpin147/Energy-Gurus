@@ -8,7 +8,7 @@ import { unstable_cache } from "next/cache";
 import { AdBanner } from "@/components/shared/AdBanner";
 import type { Metadata } from "next";
 
-export async function generateMetadata({ params }: { params: Promise<{ }> }): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<Record<string, never>> }): Promise<Metadata> {
   const baseUrl = "https://www.energygurus.online";
   const title = "Top Gurus of Solar in Pakistan Podcast | Best Ideas on Solar";
   const description = "Get the best ideas on solar directly from the top gurus of solar in Pakistan. Listen to our podcast for expert insights, industry trends, and technical discussions.";

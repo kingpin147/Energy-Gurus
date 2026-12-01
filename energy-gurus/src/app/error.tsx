@@ -19,7 +19,7 @@ export default function GlobalError({
 
   return (
         <div className="min-h-[75vh] bg-paper/5 flex items-center justify-center p-4">
-            <div className="max-w-xl w-full bg-white rounded-[3rem] shadow-2xl p-12 text-center space-y-8 border-t-8 border-red-500 relative overflow-hidden">
+            <div className="max-w-xl w-full bg-white rounded-[3rem] shadow-2xl p-12 text-center space-y-8 border border-red-200 relative overflow-hidden">
                 <div className="absolute -top-24 -right-24 w-64 h-64 bg-red-500/10 rounded-full blur-3xl opacity-50 pointer-events-none" />
                 <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-red-500/5 rounded-full blur-3xl opacity-50 pointer-events-none" />
 

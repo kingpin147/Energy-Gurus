@@ -12,7 +12,7 @@ import type { Metadata } from "next";
 
 import { slugify } from "@/lib/utils/slug";
 
-export async function generateMetadata({ params }: { params: Promise<{ }> }): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<Record<string, never>> }): Promise<Metadata> {
   const baseUrl = "https://www.energygurus.online";
   const title = "Best & Top Solar Installers in Pakistan | Verified Directory";
   const description = "Find the best and top solar installers in Pakistan. Our verified directory lets you compare ratings, completed projects, and consult with the top gurus of solar.";

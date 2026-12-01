@@ -151,55 +151,57 @@ export function UserManagementClient({
   const writerCount = initialUsers.filter((u) => u.role === "writer").length;
 
   // Real-time online and activity counts
+  const [nowMs] = useState(() => Date.now());
+
   const onlineNowCount = useMemo(() => {
     return initialUsers.filter((u) => {
       const ts = u.lastActiveAt || u.lastSignInAt;
       if (!ts) return false;
-      return Date.now() - new Date(ts).getTime() <= 20 * 60 * 1000;
+      return nowMs - new Date(ts).getTime() <= 20 * 60 * 1000;
     }).length;
-  }, [initialUsers]);
+  }, [initialUsers, nowMs]);
 
   const activeTodayCount = useMemo(() => {
-    const todayStart = new Date();
+    const todayStart = new Date(nowMs);
     todayStart.setHours(0, 0, 0, 0);
     return initialUsers.filter((u) => {
       const ts = u.lastActiveAt || u.lastSignInAt;
       if (!ts) return false;
       return new Date(ts).getTime() >= todayStart.getTime();
     }).length;
-  }, [initialUsers]);
+  }, [initialUsers, nowMs]);
 
   const active24hCount = useMemo(() => {
     return initialUsers.filter((u) => {
       const ts = u.lastActiveAt || u.lastSignInAt;
       if (!ts) return false;
-      return Date.now() - new Date(ts).getTime() <= 24 * 60 * 60 * 1000;
+      return nowMs - new Date(ts).getTime() <= 24 * 60 * 60 * 1000;
     }).length;
-  }, [initialUsers]);
+  }, [initialUsers, nowMs]);
 
   const active7dCount = useMemo(() => {
     return initialUsers.filter((u) => {
       const ts = u.lastActiveAt || u.lastSignInAt;
       if (!ts) return false;
-      return Date.now() - new Date(ts).getTime() <= 7 * 24 * 60 * 60 * 1000;
+      return nowMs - new Date(ts).getTime() <= 7 * 24 * 60 * 60 * 1000;
     }).length;
-  }, [initialUsers]);
+  }, [initialUsers, nowMs]);
 
   const active14dCount = useMemo(() => {
     return initialUsers.filter((u) => {
       const ts = u.lastActiveAt || u.lastSignInAt;
       if (!ts) return false;
-      return Date.now() - new Date(ts).getTime() <= 14 * 24 * 60 * 60 * 1000;
+      return nowMs - new Date(ts).getTime() <= 14 * 24 * 60 * 60 * 1000;
     }).length;
-  }, [initialUsers]);
+  }, [initialUsers, nowMs]);
 
   const active30dCount = useMemo(() => {
     return initialUsers.filter((u) => {
       const ts = u.lastActiveAt || u.lastSignInAt;
       if (!ts) return false;
-      return Date.now() - new Date(ts).getTime() <= 30 * 24 * 60 * 60 * 1000;
+      return nowMs - new Date(ts).getTime() <= 30 * 24 * 60 * 60 * 1000;
     }).length;
-  }, [initialUsers]);
+  }, [initialUsers, nowMs]);
 
   // Filtered and Sorted Users
   const filteredUsers = useMemo(() => {

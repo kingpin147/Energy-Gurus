@@ -14,7 +14,7 @@ async function fetchWithRetry(url: string, options: RequestInit): Promise<Respon
   return response;
 }
 
-export async function sendInvitationEmail(toEmail: string, role: string): Promise<boolean> {
+export async function sendInvitationEmail(toEmail: string, role: string, inviteUrl?: string): Promise<boolean> {
   const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) {
     throw new Error("BREVO_API_KEY is not configured. Cannot send invitation emails.");
@@ -46,7 +46,7 @@ export async function sendInvitationEmail(toEmail: string, role: string): Promis
   const badge = badgeStyles[role] || { bg: "#F5F6F3", color: "#12213A", border: "#E2E8F0" };
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://www.energygurus.online";
-  const signUpUrl = `${appUrl}/sign-up?email=${encodeURIComponent(toEmail)}`;
+  const signUpUrl = inviteUrl || `${appUrl}/sign-up?email=${encodeURIComponent(toEmail)}`;
 
   try {
     const response = await fetchWithRetry("https://api.brevo.com/v3/smtp/email", {

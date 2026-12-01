@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Scratch & one-off root scripts:
+    "tmp/**",
+    "check-ads.js",
+    "replace-theme.js",
   ]),
   {
     rules: {

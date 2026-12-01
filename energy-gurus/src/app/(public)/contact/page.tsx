@@ -1,7 +1,7 @@
 import { PublicContactForm } from "@/components/forms/public-contact-form";
 import type { Metadata } from "next";
 
-export async function generateMetadata({ params }: { params: Promise<{ }> }): Promise<Metadata> {
+export async function generateMetadata({ params }: { params: Promise<Record<string, never>> }): Promise<Metadata> {
   
   const baseUrl = "https://www.energygurus.online";
   const title = "Contact Us | EnergyGurus Pakistan";

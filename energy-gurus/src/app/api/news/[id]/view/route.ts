@@ -45,10 +45,13 @@ export async function POST(
       .set({ viewCount: sql`COALESCE(${news.viewCount}, 0) + 1` })
       .where(eq(news.id, id));
 
-    // Track in memory for dedup
+    // Track in memory for dedup with bounded FIFO eviction
     if (sessionKey) {
       if (viewedSet.size >= MAX_SET_SIZE) {
-        viewedSet.clear(); // Reset if we hit the limit
+        const oldestKey = viewedSet.values().next().value;
+        if (oldestKey) {
+          viewedSet.delete(oldestKey);
+        }
       }
       viewedSet.add(dedupKey);
     }
