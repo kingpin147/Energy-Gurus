@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Building2,
   Eye,
+  EyeOff,
   Pencil,
   Trash2,
   Search,
@@ -749,7 +750,7 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
 
                         <td className="p-5 text-right">
                           <div className="flex items-center justify-end gap-1">
-                            {!isLive && (
+                            {!isLive ? (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -764,6 +765,22 @@ export function BrandTableClient({ initialBrands }: { initialBrands: BrandListIt
                                   <Globe className="w-3.5 h-3.5 text-teal" />
                                 )}
                                 <span>Go Live</span>
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={togglingLiveId === b.id}
+                                onClick={() => handleToggleLive(b)}
+                                title="Remove from public directory (keep Approved)"
+                                className="h-8 px-2.5 rounded-lg text-[11px] font-bold gap-1 text-slate-500 hover:text-amber-deep hover:bg-amber/10 transition-colors"
+                              >
+                                {togglingLiveId === b.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <EyeOff className="w-3.5 h-3.5 text-amber-deep" />
+                                )}
+                                <span>Unpublish</span>
                               </Button>
                             )}
                             <Button

@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   UserCheck,
   Eye,
+  EyeOff,
   Pencil,
   Trash2,
   Search,
@@ -105,21 +106,26 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
   const [isDeleting, setIsDeleting] = useState(false);
   const [togglingLiveId, setTogglingLiveId] = useState<string | null>(null);
 
-  const handleGoLive = async (w: WriterListItem) => {
+  const handleToggleLive = async (w: WriterListItem) => {
+    const nextStatus = w.status === "approved" ? "draft" : "approved";
     setTogglingLiveId(w.id);
     try {
-      const res = await adminUpdateWriterStatusAction(w.id, "approved");
+      const res = await adminUpdateWriterStatusAction(w.id, nextStatus);
       if (res.success) {
         setWriters((prev) =>
-          prev.map((item) => (item.id === w.id ? { ...item, status: "approved" } : item))
+          prev.map((item) => (item.id === w.id ? { ...item, status: nextStatus } : item))
         );
-        toast.success(`${w.name} is now Live`);
+        toast.success(
+          nextStatus === "approved"
+            ? `${w.name} is now Live`
+            : `${w.name} unpublished (moved to Draft)`
+        );
         router.refresh();
       } else {
-        toast.error(res.message || "Failed to set writer live");
+        toast.error(res.message || "Failed to update writer status");
       }
     } catch (err: any) {
-      toast.error(err?.message || "Failed to set writer live");
+      toast.error(err?.message || "Failed to update writer status");
     } finally {
       setTogglingLiveId(null);
     }
@@ -539,12 +545,12 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
 
                         <td className="p-5 text-right">
                           <div className="flex items-center justify-end gap-1">
-                            {!isApproved && (
+                            {!isApproved ? (
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 disabled={togglingLiveId === w.id}
-                                onClick={() => handleGoLive(w)}
+                                onClick={() => handleToggleLive(w)}
                                 title="Set Writer Live"
                                 className="h-8 px-2.5 rounded-lg text-[11px] font-bold gap-1 text-navy-deep hover:text-teal hover:bg-teal/10 transition-colors"
                               >
@@ -554,6 +560,22 @@ export function WriterTableClient({ initialWriters }: { initialWriters: WriterLi
                                   <Globe className="w-3.5 h-3.5 text-teal" />
                                 )}
                                 <span>Go Live</span>
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={togglingLiveId === w.id}
+                                onClick={() => handleToggleLive(w)}
+                                title="Unpublish writer (move to Draft)"
+                                className="h-8 px-2.5 rounded-lg text-[11px] font-bold gap-1 text-slate-500 hover:text-amber-deep hover:bg-amber/10 transition-colors"
+                              >
+                                {togglingLiveId === w.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <EyeOff className="w-3.5 h-3.5 text-amber-deep" />
+                                )}
+                                <span>Unpublish</span>
                               </Button>
                             )}
                             <Button

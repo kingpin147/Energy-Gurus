@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   Eye,
+  EyeOff,
   Pencil,
   Trash2,
   Building2,
@@ -228,23 +229,28 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
     }
   };
 
-  const handleGoLive = async (epc: EpcListItem) => {
+  const handleToggleLive = async (epc: EpcListItem) => {
+    const nextStatus = epc.status === "live" ? "approved" : "live";
     setTogglingLiveId(epc.id);
     try {
-      const res = await adminUpdateEpcStatusAction(epc.id, "live");
+      const res = await adminUpdateEpcStatusAction(epc.id, nextStatus);
       if (res.success) {
         setEpcs((prev) =>
           prev.map((item) =>
-            item.id === epc.id ? { ...item, status: "live", isVerified: true } : item
+            item.id === epc.id ? { ...item, status: nextStatus, isVerified: true } : item
           )
         );
-        toast.success(`${epc.companyName} is now Live on directory`);
+        toast.success(
+          nextStatus === "live"
+            ? `${epc.companyName} is now Live on directory`
+            : `${epc.companyName} unpublished (kept Approved)`
+        );
         router.refresh();
       } else {
-        toast.error(res.message || "Failed to publish EPC live");
+        toast.error(res.message || "Failed to update live status");
       }
     } catch (err: any) {
-      toast.error(err?.message || "Failed to publish EPC live");
+      toast.error(err?.message || "Failed to update live status");
     } finally {
       setTogglingLiveId(null);
     }
@@ -881,12 +887,12 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
 
                     <td className="px-3 py-3.5 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-0.5">
-                        {!isLive && (
+                        {!isLive ? (
                           <Button
                             variant="ghost"
                             size="sm"
                             disabled={togglingLiveId === epc.id}
-                            onClick={() => handleGoLive(epc)}
+                            onClick={() => handleToggleLive(epc)}
                             title="Publish Live to public directory"
                             className="h-8 px-2 rounded-lg text-[11px] font-bold gap-1 text-navy-deep hover:text-teal hover:bg-teal/10 transition-colors"
                           >
@@ -896,6 +902,22 @@ export function EpcTableClient({ initialEpcs }: { initialEpcs: EpcListItem[] }) 
                               <Globe className="w-3.5 h-3.5 text-teal" />
                             )}
                             <span>Go Live</span>
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={togglingLiveId === epc.id}
+                            onClick={() => handleToggleLive(epc)}
+                            title="Remove from public directory (keep Approved)"
+                            className="h-8 px-2 rounded-lg text-[11px] font-bold gap-1 text-slate-500 hover:text-amber-deep hover:bg-amber/10 transition-colors"
+                          >
+                            {togglingLiveId === epc.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <EyeOff className="w-3.5 h-3.5 text-amber-deep" />
+                            )}
+                            <span>Unpublish</span>
                           </Button>
                         )}
                         <Button
